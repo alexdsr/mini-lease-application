@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: lease-demo-app
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/lease}
+    username: ${DB_USER:lease}
+    password: ${DB_PASSWORD:lease}
+  jpa:
+    open-in-view: false
+    show-sql: false
+    hibernate:
+      ddl-auto: validate
+
+# Keep SQL and bind parameters out of the logs (they would contain the full Tax ID).
+logging:
+  level:
+    org.hibernate.SQL: WARN
+    org.hibernate.orm.jdbc.bind: WARN

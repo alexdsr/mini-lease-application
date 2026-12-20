@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: lease
+      POSTGRES_USER: lease
+      POSTGRES_PASSWORD: lease # fake, local-only credentials
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      # postgres:18 keeps its data under /var/lib/postgresql/18/docker, so mount the parent.
+      - lease-db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lease -d lease"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/lease
+      DB_USER: lease
+      DB_PASSWORD: lease
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  lease-db-data:

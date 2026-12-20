@@ -1,0 +1,7 @@
+.git
+.env
+ai-logs
+docs
+backend/target
+frontend/node_modules
+frontend/dist
