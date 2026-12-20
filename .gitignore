@@ -1,0 +1,4 @@
+# Local-only files
+docs/PRD.pdf
+.env
+.DS_Store
