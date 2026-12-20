@@ -129,7 +129,7 @@ Commit format: `type(scope): message`, prefixed `[ai]` when mostly AI-generated.
 ### Story 2: Persistence
 - **Objective:** durable schema and race-safe queries, tested on real Postgres.
 - **PRD:** §4 save with status, score, reason, timestamps; survives restart; list and filter.
-- **Tasks:** Flyway V1 (schema above); `LeaseApplication` entity with behaviour methods; repository: `insertIfAbsent` (`ON CONFLICT DO NOTHING RETURNING id`), `claimForRetry` (conditional `UPDATE`), `finalizeIfProcessing`, `findByIdempotencyKey`, list queries; Testcontainers base class (`postgres:18`, `@ServiceConnection`); `ddl-auto=validate`, SQL logging off.
+- **Tasks:** Flyway V1 (schema above); `LeaseApplication` entity with behaviour methods; repository: `insertIfAbsent` (`ON CONFLICT DO NOTHING RETURNING id`), `claimForRetry` (conditional `UPDATE`), `finalizeIfProcessing`, `findByIdempotencyKey`, list queries; Testcontainers base class (`postgres:18`, `@ServiceConnection`); `ddl-auto=validate`, SQL logging off; remove the DataSource/JPA/Flyway exclusions from the context-loads test.
 - **Depends on:** 1.
 - **Acceptance:** duplicate key → empty result and one row; `claimForRetry` returns 1 for PENDING, 0 for APPROVED, 0 for fresh PROCESSING, 1 for PROCESSING older than 30 s; list newest first; filter works; CHECK constraints reject amount 499 and score 900.
 - **Tests (integration):** one per acceptance item.
@@ -179,7 +179,7 @@ Commit format: `type(scope): message`, prefixed `[ai]` when mostly AI-generated.
 ### Story 7: Frontend list, detail, Retry, cost meter
 - **Objective:** the screens reviewers click through.
 - **PRD:** §4 list, filter, detail, Retry; §2 cost visibility; §5 masking.
-- **Tasks:** React Router routes (`/`, `/applications`, `/applications/:id`); list table with status filter; detail with all fields, masked Tax ID, attempts; Retry button gated by `canRetry(status)`, disabled while running, shows 409 message; cost meter from `/mock-bureau/stats`.
+- **Tasks:** React Router routes (`/`, `/applications`, `/applications/:id`); list table with status filter; detail with all fields, masked Tax ID, attempts; Retry button gated by `canRetry(status)`, disabled while running, shows 409 message; cost meter from `/mock-bureau/stats`; Spring fallback to index.html for client routes only; /api and /mock-bureau keep real 404s.
 - **Depends on:** 5, 6.
 - **Acceptance:** filter and ordering correct; Retry only on Pending and updates in place; cost meter +1 per real call; no screen shows a full Tax ID.
 - **Tests (Vitest, required):** `canRetry` for each status; manual checklist for screens.
