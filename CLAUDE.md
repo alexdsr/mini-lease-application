@@ -4,7 +4,7 @@ Guidance for Claude Code working in this repository. Read this file and `docs/PL
 
 ## Project
 
-Clicklease take-home: **Mini Lease Application**. A business owner applies for an equipment lease, the app calls a mocked credit bureau, decides, and saves the result. The PRD is the source of truth; `docs/PLAN.md` holds the approved requirements analysis, architecture, decisions, and stories.
+Clicklease take-home: **Mini Lease Application**. A business owner applies for an equipment lease, the app calls a mocked credit bureau, decides, and saves the result. The PRD (docs/PRD.pdf, kept locally and not committed to git) is the source of truth; docs/PLAN.md holds the approved requirements analysis, architecture, decisions, and stories. Check the PRD whenever a requirement is unclear or a decision isn't covered by the plan.
 
 **Reviewers grade the AI workflow as heavily as the code.** Small steps, explicit plans, readable diffs.
 
