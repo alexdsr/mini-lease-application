@@ -150,7 +150,7 @@ Commit format: `type(scope): message`, prefixed `[ai]` when mostly AI-generated.
 ### Story 4: Submit use case and API
 - **Objective:** validate → claim → one bureau call → decide or Pending → save; all duplicate guarantees.
 - **PRD:** §1 server validation; §2 timeout, Pending, no duplicates; §4 save; required tests 2 and 3.
-- **Tasks:** `LeaseApplicationService.submit`; `POST /api/applications` (requires UUID `Idempotency-Key`); `GET /by-key/{key}`; request DTO with Bean Validation and masked `toString()`; masked response DTO; `GlobalExceptionHandler`.
+- **Tasks:** `LeaseApplicationService.submit`; `POST /api/applications` (requires UUID `Idempotency-Key`); `GET /by-key/{key}`; request DTO with Bean Validation and masked `toString()`; masked response DTO; `GlobalExceptionHandler`. Keep the Tax ID out of Postgres error details (Hibernate logs the failing row on constraint violations); prefer `logServerErrorDetail=false`; the log-capture test must cover a constraint violation.
 - **Depends on:** 2, 3.
 - **Acceptance:** `SUCCESS` → 201 with decision, score, reason, calls +1 · `FAIL`/`SLOW` → 201 Pending in < 2.5 s · same key twice → same id, second is 200, calls +1 total, one row · same key from 2 concurrent threads → calls +1, one row · invalid Tax ID → 400 with no value echoed in body or logs.
 - **Tests (integration):** one per acceptance item, plus log-capture test (invalid Tax ID + bureau failure; full Tax ID absent from output).
@@ -199,6 +199,7 @@ Commit format: `type(scope): message`, prefixed `[ai]` when mostly AI-generated.
 - **Objective:** everything reviewers asked for besides code.
 - **Tasks:**
   - `README.md`: prerequisites (Docker; JDK 17 for tests; Windows → Git Bash or WSL for `test.sh`), `docker compose up --build`, `./test.sh`, URLs, bureau modes, demo Tax IDs with known scores, short assumptions list.
+  - Demo Tax IDs: `12-3456789` (466, always Declined), `11-1111111` (699, Approved up to $25,000, Declined above), `55-5555555` (734, always Approved).
   - `PROCESS.md` (~1 page): plan-first approach; prompts and outcomes per step; ≥ 2 real AI mistakes and how they were caught; hand-written fixes; verification; time spent; next hour.
   - `ai-logs/`: this planning chat plus every Claude Code session, unedited (`/export` at the end of each session).
   - Video (2–5 min): validation error → Approved → Declined → mode `FAIL` → Pending → mode `SUCCESS` → Retry → cost meter +1 → double click / refresh, cost unchanged → status filter → masked Tax ID → restart, data persists → `./test.sh` passing.
