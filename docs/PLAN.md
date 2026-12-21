@@ -26,6 +26,7 @@ Approved requirements, architecture, decisions, and stories for the Clicklease t
 | D16 | Tests: Testcontainers (`postgres:18`) for backend; Vitest for frontend pure functions; `./test.sh` runs everything | Same DB as production; one command. |
 | D17 | Call counter is in memory and resets on restart | Documented; the per-application `bureau_attempts` column persists. |
 | D18 | State changes go only through guarded native queries (`insertIfAbsent`, `claimForRetry`, `finalizeIfProcessing`); the entity is read-only | Deviation from the aggregate-owns-state-changes design, because the duplicate-call guarantees require conditional SQL on every write. |
+| D19 | Email uses Bean Validation's `@Email`, which accepts addresses like `a@b` | Acceptable for this exercise. |
 
 ## 2. Requirements summary
 
@@ -45,9 +46,9 @@ Approved requirements, architecture, decisions, and stories for the Clicklease t
 ## 3. Architecture
 
 **Components**
-- `lease.domain`: `LeaseApplication` (aggregate root and JPA entity, owns state changes), value objects `TaxId`, `LeaseAmount`, `CreditScore`, `Decision`, enum `ApplicationStatus`, pure `DecisionPolicy`.
+- `lease.domain`: `LeaseApplication` (read-only JPA entity with value-object getters and a masked `toString()`; state changes go only through the guarded repository queries, see D18), value objects `TaxId`, `LeaseAmount`, `CreditScore`, `Decision`, enum `ApplicationStatus`, pure `DecisionPolicy`.
 - `lease.bureau`: `CreditBureauClient` port returning `CreditCheckResult` (`Success(score)` | `Unavailable(reason)`); `HttpCreditBureauClient` adapter (anti-corruption layer, 2 s deadline, never throws).
-- `lease.service`: `LeaseApplicationService` orchestrates submit, retry, list, get. Transactional steps in a separate bean.
+- `lease.service`: `LeaseApplicationService` orchestrates submit, retry, list, get. No `@Transactional` in the service; each repository write is its own short transaction; the bureau call happens between them (verified by a test).
 - `lease.persistence`: `LeaseApplicationRepository` with native atomic claim/finalize queries.
 - `lease.web`: controllers, DTOs (masked), `GlobalExceptionHandler`.
 - `mockbureau`: scorer, behaviour mode, call counter, controller.
@@ -150,7 +151,7 @@ Commit format: `type(scope): message`, prefixed `[ai]` when mostly AI-generated.
 ### Story 4: Submit use case and API
 - **Objective:** validate → claim → one bureau call → decide or Pending → save; all duplicate guarantees.
 - **PRD:** §1 server validation; §2 timeout, Pending, no duplicates; §4 save; required tests 2 and 3.
-- **Tasks:** `LeaseApplicationService.submit`; `POST /api/applications` (requires UUID `Idempotency-Key`); `GET /by-key/{key}`; request DTO with Bean Validation and masked `toString()`; masked response DTO; `GlobalExceptionHandler`. Keep the Tax ID out of Postgres error details (Hibernate logs the failing row on constraint violations); prefer `logServerErrorDetail=false`; the log-capture test must cover a constraint violation.
+- **Tasks:** `LeaseApplicationService.submit`; `POST /api/applications` (requires UUID `Idempotency-Key`); `GET /by-key/{key}`; request DTO with Bean Validation and masked `toString()`; masked response DTO; `GlobalExceptionHandler`; catch-all handler: generic 500, logs exception class names only. Keep the Tax ID out of Postgres error details (Hibernate logs the failing row on constraint violations); prefer `logServerErrorDetail=false`; the log-capture test must cover a constraint violation.
 - **Depends on:** 2, 3.
 - **Acceptance:** `SUCCESS` → 201 with decision, score, reason, calls +1 · `FAIL`/`SLOW` → 201 Pending in < 2.5 s · same key twice → same id, second is 200, calls +1 total, one row · same key from 2 concurrent threads → calls +1, one row · invalid Tax ID → 400 with no value echoed in body or logs.
 - **Tests (integration):** one per acceptance item, plus log-capture test (invalid Tax ID + bureau failure; full Tax ID absent from output).
