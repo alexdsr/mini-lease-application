@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getByKey, submitApplication } from '../api.js';
+import { formatUsd } from '../format.js';
+import { statusLabel } from '../status.js';
 import { EMPTY_VALUES, FIELD_NAMES, toRequestBody, validate } from '../validation.js';
 
 // Only the idempotency key is kept in the browser, never form data (no Tax ID in storage).
@@ -8,13 +10,6 @@ const POST_TIMEOUT_MS = 5000;
 const GET_TIMEOUT_MS = 3000;
 const POLL_INTERVAL_MS = 500;
 const POLL_WINDOW_MS = 10000;
-
-const STATUS_LABELS = {
-  APPROVED: 'Approved',
-  DECLINED: 'Declined',
-  PENDING: 'Pending',
-  PROCESSING: 'Processing…',
-};
 
 const ALL_TOUCHED = Object.fromEntries(FIELD_NAMES.map((name) => [name, true]));
 
@@ -51,11 +46,7 @@ function sleep(ms, signal) {
   });
 }
 
-function formatUsd(amount) {
-  return `$${amount.toLocaleString('en-US')}`;
-}
-
-export default function ApplyPage() {
+export default function ApplyPage({ onBureauCall }) {
   const [values, setValues] = useState(EMPTY_VALUES);
   const [touched, setTouched] = useState({});
   const [errors, setErrors] = useState({});
@@ -105,6 +96,7 @@ export default function ApplyPage() {
   function showResult(application) {
     setResult(application);
     setPhase('result');
+    onBureauCall?.();
   }
 
   async function handleApplication(application, key, signal) {
@@ -354,7 +346,7 @@ function ResultCard({ application, onNewApplication }) {
     <section className="result-card">
       <h2>
         Application #{application.id}{' '}
-        <span className={`badge badge-${status.toLowerCase()}`}>{STATUS_LABELS[status] ?? status}</span>
+        <span className={`badge badge-${status.toLowerCase()}`}>{statusLabel(status)}</span>
       </h2>
       <p className="reason">{application.reason}</p>
       <dl>

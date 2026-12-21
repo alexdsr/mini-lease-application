@@ -25,3 +25,28 @@ export async function getByKey(idempotencyKey, signal) {
   });
   return { status: response.status, data: await readJson(response) };
 }
+
+// Only ids and the status filter go in URLs, never the Tax ID.
+export async function listApplications(status, signal) {
+  const query = status ? `?status=${encodeURIComponent(status)}` : '';
+  const response = await fetch(`/api/applications${query}`, { signal });
+  return { status: response.status, data: await readJson(response) };
+}
+
+export async function getApplication(id, signal) {
+  const response = await fetch(`/api/applications/${encodeURIComponent(id)}`, { signal });
+  return { status: response.status, data: await readJson(response) };
+}
+
+export async function retryApplication(id, signal) {
+  const response = await fetch(`/api/applications/${encodeURIComponent(id)}/retry`, {
+    method: 'POST',
+    signal,
+  });
+  return { status: response.status, data: await readJson(response) };
+}
+
+export async function getBureauStats(signal) {
+  const response = await fetch('/mock-bureau/stats', { signal });
+  return { status: response.status, data: await readJson(response) };
+}

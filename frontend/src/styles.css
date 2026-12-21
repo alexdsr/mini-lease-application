@@ -13,6 +13,31 @@ body {
   background: #1f2933;
   color: #fff;
   padding: 0.75rem 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+}
+
+.app-header nav {
+  display: flex;
+  gap: 1rem;
+}
+
+.app-header nav a {
+  color: #cbd2d9;
+  text-decoration: none;
+}
+
+.app-header nav a.active {
+  color: #fff;
+  text-decoration: underline;
+}
+
+.cost-meter {
+  margin: 0 0 0 auto;
+  font-size: 0.875rem;
+  color: #cbd2d9;
 }
 
 .app-header h1 {
@@ -21,13 +46,14 @@ body {
 }
 
 main {
-  max-width: 36rem;
+  max-width: 60rem;
   margin: 2rem auto;
   padding: 0 1rem;
 }
 
 .lease-form,
 .result-card {
+  max-width: 36rem;
   background: #fff;
   border: 1px solid #d9e2ec;
   border-radius: 8px;
@@ -159,4 +185,47 @@ button.primary {
 
 .result-card dd {
   margin: 0;
+}
+
+.pre-wrap {
+  white-space: pre-wrap;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.filter {
+  display: inline-block;
+  margin-bottom: 1rem;
+  font-weight: 600;
+}
+
+.filter select {
+  font: inherit;
+  padding: 0.25rem 0.5rem;
+  margin-left: 0.25rem;
+}
+
+.app-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  border: 1px solid #d9e2ec;
+}
+
+.app-table th,
+.app-table td {
+  text-align: left;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #d9e2ec;
+}
+
+.app-table th {
+  background: #f0f4f8;
+}
+
+.app-table .num {
+  text-align: right;
 }
