@@ -6,6 +6,7 @@ import com.clicklease.leasedemoapp.lease.bureau.CreditCheckResult;
 import com.clicklease.leasedemoapp.lease.bureau.HttpCreditBureauClient;
 import com.clicklease.leasedemoapp.lease.domain.ApplicationStatus;
 import com.clicklease.leasedemoapp.lease.domain.LeaseAmount;
+import com.clicklease.leasedemoapp.lease.domain.LeaseApplication;
 import com.clicklease.leasedemoapp.lease.domain.TaxId;
 import com.clicklease.leasedemoapp.mockbureau.CallCounter;
 import com.clicklease.leasedemoapp.mockbureau.MockBureauMode;
@@ -27,7 +28,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** The bureau call happens with no database transaction open on the calling thread. */
+/** The bureau call (submit and retry) happens with no database transaction open on the calling thread. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(SubmitTransactionBoundaryTest.RecordingConfig.class)
 class SubmitTransactionBoundaryTest extends PostgresContainerTest {
@@ -63,6 +64,23 @@ class SubmitTransactionBoundaryTest extends PostgresContainerTest {
         SubmitResult result = service.submit(UUID.randomUUID(), command);
 
         assertThat(result.application().status()).isEqualTo(ApplicationStatus.APPROVED);
+        assertThat(recorder.transactionActive).containsExactly(false);
+        assertThat(counter.calls()).isEqualTo(before + 1);
+    }
+
+    @Test
+    void noTransactionIsActiveDuringRetryBureauCall() {
+        mock.setMode(MockBureauMode.FAIL);
+        SubmitCommand command = new SubmitCommand("Acme LLC", "Jane Doe", "jane@acme.test",
+                new TaxId("55-5555555"), "Espresso machine", new LeaseAmount(10_000));
+        long id = service.submit(UUID.randomUUID(), command).application().id();
+        mock.setMode(MockBureauMode.SUCCESS);
+        long before = counter.calls();
+        recorder.transactionActive.clear();
+
+        LeaseApplication retried = service.retry(id);
+
+        assertThat(retried.status()).isEqualTo(ApplicationStatus.APPROVED);
         assertThat(recorder.transactionActive).containsExactly(false);
         assertThat(counter.calls()).isEqualTo(before + 1);
     }
