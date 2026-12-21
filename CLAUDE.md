@@ -46,7 +46,7 @@ Nothing else (no Lombok, no Resilience4j, no WireMock, no UI kits, no testing-li
 backend/src/main/java/com/clicklease/leasedemoapp/
   lease/domain/        LeaseApplication (aggregate, JPA entity), TaxId, LeaseAmount,
                        CreditScore, ApplicationStatus, Decision, DecisionPolicy
-  lease/service/       LeaseApplicationService (submit, retry, list, get) + transactional steps bean
+  lease/service/       LeaseApplicationService (submit, retry, list, get), no @Transactional
   lease/bureau/        CreditBureauClient (port), CreditCheckResult, HttpCreditBureauClient (adapter)
   lease/persistence/   LeaseApplicationRepository
   lease/web/           controllers, request/response DTOs, GlobalExceptionHandler
@@ -66,7 +66,7 @@ Dockerfile, docker-compose.yml, test.sh, README.md, PROCESS.md, docs/PLAN.md, ai
 
 ### Transactions
 - **Never** put `@Transactional` around the bureau call. Flow is: short transaction (claim, `bureau_attempts += 1`) → bureau call with **no transaction** → short transaction (`UPDATE ... WHERE id=? AND status='PROCESSING'`).
-- Beware self-invocation: transactional steps live in a separate bean or use `TransactionTemplate`.
+- The service has no `@Transactional`. Each repository write (`insertIfAbsent`, `claimForRetry`, `finalizeIfProcessing`) is its own short transaction; the bureau call happens between them. A test asserts no transaction is active during the call.
 
 ### Timeout and failure
 - The HTTP adapter enforces a **2-second overall deadline** and must be proven by a timing test, not just configuration.

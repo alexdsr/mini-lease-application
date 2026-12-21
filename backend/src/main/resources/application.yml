@@ -5,6 +5,14 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/lease}
     username: ${DB_USER:lease}
     password: ${DB_PASSWORD:lease}
+    hikari:
+      data-source-properties:
+        # Postgres error "Detail: Failing row contains (...)" would include the full Tax ID.
+        "[logServerErrorDetail]": false
+  jackson:
+    deserialization:
+      # Otherwise 1200.50 would be silently truncated to 1200. Amounts must be whole dollars.
+      accept-float-as-int: false
   jpa:
     open-in-view: false
     show-sql: false
