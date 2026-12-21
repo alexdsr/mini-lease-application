@@ -1,5 +1,6 @@
 package com.clicklease.leasedemoapp.lease.web;
 
+import com.clicklease.leasedemoapp.lease.domain.ApplicationStatus;
 import com.clicklease.leasedemoapp.lease.service.ApplicationNotFoundException;
 import com.clicklease.leasedemoapp.lease.service.LeaseApplicationService;
 import com.clicklease.leasedemoapp.lease.service.SubmitResult;
@@ -12,8 +13,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -35,6 +38,23 @@ public class LeaseApplicationController {
         SubmitResult result = service.submit(idempotencyKey, request.toCommand());
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(ApplicationResponse.from(result.application()));
+    }
+
+    /** Newest first; {@code status} optionally filters (any status, including PROCESSING). */
+    @GetMapping
+    public List<ApplicationListItem> list(@RequestParam(name = "status", required = false) ApplicationStatus status) {
+        return service.list(status).stream().map(ApplicationListItem::from).toList();
+    }
+
+    @GetMapping("/{id}")
+    public ApplicationResponse get(@PathVariable("id") long id) {
+        return ApplicationResponse.from(service.get(id));
+    }
+
+    /** 200 with the outcome; 409 if the application is not claimable; 404 if unknown. */
+    @PostMapping("/{id}/retry")
+    public ApplicationResponse retry(@PathVariable("id") long id) {
+        return ApplicationResponse.from(service.retry(id));
     }
 
     /** Lets the UI recover the result after a refresh, knowing only its idempotency key (D11). */

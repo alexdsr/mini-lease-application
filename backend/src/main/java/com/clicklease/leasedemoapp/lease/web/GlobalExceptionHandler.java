@@ -2,6 +2,7 @@ package com.clicklease.leasedemoapp.lease.web;
 
 import com.clicklease.leasedemoapp.lease.domain.InvalidDomainValueException;
 import com.clicklease.leasedemoapp.lease.service.ApplicationNotFoundException;
+import com.clicklease.leasedemoapp.lease.service.RetryNotAllowedException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import org.slf4j.Logger;
@@ -18,8 +19,11 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Turns errors from the lease API into {@code { "errors": [ { "field", "message" } ] }}.
@@ -65,10 +69,20 @@ public class GlobalExceptionHandler {
                 .body(ErrorsResponse.of(ex.getHeaderName(), ex.getHeaderName() + " header is required"));
     }
 
-    /** A header or path variable that is not a valid UUID. */
+    /** A header, path variable or query parameter of the wrong type. The rejected value is never echoed. */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     ResponseEntity<ErrorsResponse> typeMismatch(MethodArgumentTypeMismatchException ex) {
-        return ResponseEntity.badRequest().body(ErrorsResponse.of(ex.getName(), "Must be a valid UUID"));
+        Class<?> type = ex.getRequiredType();
+        String message;
+        if (type != null && type.isEnum()) {
+            message = "Must be one of " + Arrays.stream(type.getEnumConstants())
+                    .map(Object::toString).sorted().collect(Collectors.joining(", "));
+        } else if (UUID.class.equals(type)) {
+            message = "Must be a valid UUID";
+        } else {
+            message = "Invalid value";
+        }
+        return ResponseEntity.badRequest().body(ErrorsResponse.of(ex.getName(), message));
     }
 
     /** Domain messages are fixed text that never echoes the input. */
@@ -80,6 +94,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ApplicationNotFoundException.class)
     ResponseEntity<ErrorsResponse> notFound(ApplicationNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ErrorsResponse.of(null, ex.getMessage()));
+    }
+
+    @ExceptionHandler(RetryNotAllowedException.class)
+    ResponseEntity<ErrorsResponse> retryNotAllowed(RetryNotAllowedException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ErrorsResponse.of(null, ex.getMessage()));
     }
 
     /**
