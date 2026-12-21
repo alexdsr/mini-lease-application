@@ -153,7 +153,7 @@ Commit format: `type(scope): message`, prefixed `[ai]` when mostly AI-generated.
 - **Depends on:** 2, 3.
 - **Acceptance:** `SUCCESS` → 201 with decision, score, reason, calls +1 · `FAIL`/`SLOW` → 201 Pending in < 2.5 s · same key twice → same id, second is 200, calls +1 total, one row · same key from 2 concurrent threads → calls +1, one row · invalid Tax ID → 400 with no value echoed in body or logs.
 - **Tests (integration):** one per acceptance item, plus log-capture test (invalid Tax ID + bureau failure; full Tax ID absent from output).
-- **Risks:** `@Transactional` around the vendor call; self-invocation bypassing proxies; replay while PROCESSING (returns 200 PROCESSING; UI polls).
+- **Risks:** `@Transactional` around the vendor call; self-invocation bypassing proxies; replay while PROCESSING (returns 200 PROCESSING; UI polls). Jackson's ACCEPT_FLOAT_AS_INT is on by default and would silently truncate 1200.50 to 1200. Reject non-integer amounts explicitly and test it.
 - **Commits:** `[ai] feat(api): add submit endpoint with idempotency and validation` · `[ai] test: add pending-fallback, duplicate and concurrent submission tests` · `[ai] feat(security): mask Tax ID in DTOs and error handling, add log-capture test`
 
 ### Story 5: Read APIs and Pending retry
