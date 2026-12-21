@@ -1,20 +1,19 @@
 import { Route, Routes } from 'react-router';
+import ApplyPage from './pages/ApplyPage.jsx';
 
 export const APP_TITLE = 'Mini Lease Application';
 
-function Placeholder() {
-  return (
-    <main>
-      <h1>{APP_TITLE}</h1>
-      <p>Coming soon.</p>
-    </main>
-  );
-}
-
 export default function App() {
   return (
-    <Routes>
-      <Route path="/" element={<Placeholder />} />
-    </Routes>
+    <>
+      <header className="app-header">
+        <h1>{APP_TITLE}</h1>
+      </header>
+      <main>
+        <Routes>
+          <Route path="/" element={<ApplyPage />} />
+        </Routes>
+      </main>
+    </>
   );
 }
