@@ -16,3 +16,10 @@ logging:
   level:
     org.hibernate.SQL: WARN
     org.hibernate.orm.jdbc.bind: WARN
+
+# Credit bureau adapter. Blank base-url = this app's own mock bureau (decision D9), on the port
+# the embedded server actually bound.
+bureau:
+  base-url: ${BUREAU_BASE_URL:}
+  timeout: 2s
+  connect-timeout: 500ms
