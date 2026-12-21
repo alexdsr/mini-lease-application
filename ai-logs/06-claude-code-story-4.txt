@@ -1,0 +1,640 @@
+ ▐▛███▛█   Claude Code v2.1.351
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~\projects\mini-lease-application
+
+▎ [✻] [✻] [✻] · Share Claude Code and earn $10 in usage credits · /passes
+
+❯ /clear                                                                        
+
+❯ Read docs/PLAN.md and plan Story 4 only. Wait for my approval before writing  
+  any files.                                                                    
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Story 4 isn't implemented yet (no service/web packages). Let me read the code
+  it builds on.
+
+  Made 1 scratchpad edit +33, ran 1 shell command (ctrl+o to expand)
+
+● The Story 4 plan is in C:\Users\alexd\AppData\Local\Temp\claude\s\802997387483
+  \scratchpad\plan-for-review.md, with two questions at the end: can I skip the
+  separate transactional-steps bean, since each repository query already runs in
+  its own short transaction, and how should the log-capture test trigger a
+  database constraint violation? I haven't changed any project files and will
+  wait for your approval.
+
+✻ Baked for 28s · done 10:41 PM
+
+※ recap: I'm planning Story 4, the submit endpoint with idempotency and validation, and the plan is in the scratchpad file plan-for-review.md for you to review. Next, answer its two questions (skip the separate transaction bean, and how to trigger the constraint violation) and approve so I can start coding.
+
+❯ Answers:                                                                      
+                                                                                
+  Yes, skip the separate transactional-steps bean. Update the Transactions      
+  section of CLAUDE.md to say: the service has no @Transactional; each          
+  repository write is its own short transaction; the bureau call happens        
+  between them. Add a test that wraps the CreditBureauClient and asserts no     
+  transaction is active during the call                                         
+  (TransactionSynchronizationManager.isActualTransactionActive() is false).     
+  Yes, force the constraint violation through the repository, using a row with  
+  a known Tax ID. Assert the insert fails and the Tax ID is absent from the     
+  captured output.                                                              
+                                                                                
+  Additions:                                                                    
+                                                                                
+  The log-capture test also covers malformed JSON that contains a Tax ID, and   
+  the 1200.50 request with a valid Tax ID.                                      
+  Add a catch-all handler: generic 500 body, masked logging, as PLAN.md Story 4 
+  says.                                                                         
+  Concurrent test: assert exactly one 201 and one 200 (the 200 may show         
+  PROCESSING), one row, and calls +1.                                           
+  Every test sets the mock mode it needs, asserts counter deltas (not absolute  
+  values), and resets the mode afterward.                                       
+  Add @NotNull to amountUsd.                                                    
+                                                                                
+  Then implement, run ./test.sh itself (twice, because of the timing tests),    
+  and report honestly.                                                          
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Implementing now. First the CLAUDE.md update and config.
+
+  Read 2 files, ran 1 shell command (ctrl+o to expand)
+
+● Update(CLAUDE.md)
+  ⎿  Added 1 line, removed 1 line
+      66 
+      67  ### Transactions
+      68  - **Never** put `@Transactional` around the bureau call. Flow i
+          s: short transaction (claim, `bureau_attempts += 1`) → bureau c
+          all with **no transaction** → short transaction (`UPDATE ... WH
+          ERE id=? AND status='PROCESSING'`).
+      69 -- Beware self-invocation: transactional steps live in a separat
+         -e bean or use `TransactionTemplate`.                           
+      69 +- The service has no `@Transactional`. Each repository write (`
+         +insertIfAbsent`, `claimForRetry`, `finalizeIfProcessing`) is it
+         +s own short transaction; the bureau call happens between them. 
+         +A test asserts no transaction is active during the call.       
+      70 
+      71  ### Timeout and failure
+      72  - The HTTP adapter enforces a **2-second overall deadline** and
+           must be proven by a timing test, not just configuration.
+
+● Update(CLAUDE.md)
+  ⎿  Added 1 line, removed 1 line
+      46  backend/src/main/java/com/clicklease/leasedemoapp/
+      47    lease/domain/        LeaseApplication (aggregate, JPA entity)
+          , TaxId, LeaseAmount,
+      48                         CreditScore, ApplicationStatus, Decision
+          , DecisionPolicy
+      49 -  lease/service/       LeaseApplicationService (submit, retry, 
+         -list, get) + transactional steps bean                          
+      49 +  lease/service/       LeaseApplicationService (submit, retry, 
+         +list, get), no @Transactional                                  
+      50    lease/bureau/        CreditBureauClient (port), CreditCheckRe
+          sult, HttpCreditBureauClient (adapter)
+      51    lease/persistence/   LeaseApplicationRepository
+      52    lease/web/           controllers, request/response DTOs, Glob
+          alExceptionHandler
+
+● Update(backend\src\main\resources\application.yml)
+  ⎿  Added 8 lines
+       5      url: ${DB_URL:jdbc:postgresql://localhost:5432/lease}
+       6      username: ${DB_USER:lease}
+       7      password: ${DB_PASSWORD:lease}
+       8 +    hikari:                                                    
+       9 +      data-source-properties:                                  
+      10 +        # Postgres error "Detail: Failing row contains (...)" w
+         +ould include the full Tax ID.                                  
+      11 +        "[logServerErrorDetail]": false                        
+      12 +  jackson:                                                     
+      13 +    deserialization:                                           
+      14 +      # Otherwise 1200.50 would be silently truncated to 1200. 
+         +Amounts must be whole dollars.                                 
+      15 +      accept-float-as-int: false                               
+      16    jpa:
+      17      open-in-view: false
+      18      show-sql: false
+
+● Now the service layer.
+
+● Write(backend\src\main\java\com\clicklease\leasedemoapp\lease\service\SubmitCo
+       mmand.java)
+  ⎿  Wrote 18 lines to backend\src\main\java\com\clicklease\leasedemoapp\le
+     ase\service\SubmitCommand.java
+       1 package com.clicklease.leasedemoapp.lease.service;
+       2 
+       3 import com.clicklease.leasedemoapp.lease.domain.LeaseAmount;
+       4 import com.clicklease.leasedemoapp.lease.domain.TaxId;
+       5 
+       6 /** A validated new application. {@link #toString()} shows only 
+         the masked Tax ID. */
+       7 public record SubmitCommand(String businessName,
+       8                             String ownerFullName,
+       9                             String email,
+     … +9 lines (ctrl+o to expand)
+
+● Write(backend\src\main\java\com\clicklease\leasedemoapp\lease\service\SubmitRe
+       sult.java)
+  ⎿  Wrote 10 lines to backend\src\main\java\com\clicklease\leasedemoapp\le
+     ase\service\SubmitResult.java
+       1 package com.clicklease.leasedemoapp.lease.service;
+       2 
+       3 import com.clicklease.leasedemoapp.lease.domain.LeaseApplication
+         ;
+       4 
+       5 /**
+       6  * @param application the stored application
+       7  * @param created     true if this request created it (and calle
+         d the bureau); false for a replay
+       8  */
+     … +2 lines (ctrl+o to expand)
+
+● Write(backend\src\main\java\com\clicklease\leasedemoapp\lease\service\Applicat
+       ionNotFoundException.java)
+  ⎿  Wrote 9 lines to backend\src\main\java\com\clicklease\leasedemoapp\lea
+     se\service\ApplicationNotFoundException.java
+      1 package com.clicklease.leasedemoapp.lease.service;
+      2 
+      3 /** No application matches the requested id or idempotency key. *
+        /
+      4 public class ApplicationNotFoundException extends RuntimeExceptio
+        n {
+      5 
+      6     public ApplicationNotFoundException() {
+      7         super("Application not found");
+      8     }
+     … +1 line (ctrl+o to expand)
+
+● Write(backend\src\main\java\com\clicklease\leasedemoapp\lease\service\LeaseApp
+       licationService.java)
+  ⎿  Wrote 81 lines to backend\src\main\java\com\clicklease\leasedemoapp\le
+     ase\service\LeaseApplicationService.java
+       1 package com.clicklease.leasedemoapp.lease.service;
+       2 
+       3 import com.clicklease.leasedemoapp.lease.bureau.CreditBureauClie
+         nt;
+       4 import com.clicklease.leasedemoapp.lease.bureau.CreditCheckResul
+         t;
+       5 import com.clicklease.leasedemoapp.lease.domain.ApplicationStatu
+         s;
+       6 import com.clicklease.leasedemoapp.lease.domain.Decision;
+       7 import com.clicklease.leasedemoapp.lease.domain.DecisionPolicy;
+     … +74 lines (ctrl+o to expand)
+
+● Now the web layer.
+
+● Write(backend\src\main\java\com\clicklease\leasedemoapp\lease\web\SubmitApplic
+       ationRequest.java)
+  ⎿  Wrote 65 lines to backend\src\main\java\com\clicklease\leasedemoapp\le
+     ase\web\SubmitApplicationRequest.java
+       1 package com.clicklease.leasedemoapp.lease.web;
+       2 
+       3 import com.clicklease.leasedemoapp.lease.domain.LeaseAmount;
+       4 import com.clicklease.leasedemoapp.lease.domain.TaxId;
+       5 import com.clicklease.leasedemoapp.lease.service.SubmitCommand;
+       6 import jakarta.validation.constraints.Email;
+       7 import jakarta.validation.constraints.Max;
+       8 import jakarta.validation.constraints.Min;
+       9 import jakarta.validation.constraints.NotBlank;
+      10 import jakarta.validation.constraints.NotNull;
+     … +55 lines (ctrl+o to expand)
+
+● Write(backend\src\main\java\com\clicklease\leasedemoapp\lease\web\ApplicationR
+       esponse.java)
+  ⎿  Wrote 43 lines to backend\src\main\java\com\clicklease\leasedemoapp\le
+     ase\web\ApplicationResponse.java
+       1 package com.clicklease.leasedemoapp.lease.web;
+       2 
+       3 import com.clicklease.leasedemoapp.lease.domain.ApplicationStatu
+         s;
+       4 import com.clicklease.leasedemoapp.lease.domain.CreditScore;
+       5 import com.clicklease.leasedemoapp.lease.domain.LeaseApplication
+         ;
+       6 
+       7 import java.time.Instant;
+       8 
+     … +35 lines (ctrl+o to expand)
+
+● Write(backend\src\main\java\com\clicklease\leasedemoapp\lease\web\ErrorsRespon
+       se.java)
+  ⎿  Wrote 15 lines to backend\src\main\java\com\clicklease\leasedemoapp\le
+     ase\web\ErrorsResponse.java
+       1 package com.clicklease.leasedemoapp.lease.web;
+       2 
+       3 import java.util.List;
+       4 
+       5 /** Error body: {@code { "errors": [ { "field", "message" } ] }}
+         . Never carries rejected values. */
+       6 public record ErrorsResponse(List<FieldMessage> errors) {
+       7 
+       8     /** @param field the body field or header name; null when th
+         e error is not about one field */
+     … +7 lines (ctrl+o to expand)
+
+● Write(backend\src\main\java\com\clicklease\leasedemoapp\lease\web\LeaseApplica
+       tionController.java)
+  ⎿  Wrote 47 lines to backend\src\main\java\com\clicklease\leasedemoapp\le
+     ase\web\LeaseApplicationController.java
+       1 package com.clicklease.leasedemoapp.lease.web;
+       2 
+       3 import com.clicklease.leasedemoapp.lease.service.ApplicationNotF
+         oundException;
+       4 import com.clicklease.leasedemoapp.lease.service.LeaseApplicatio
+         nService;
+       5 import com.clicklease.leasedemoapp.lease.service.SubmitResult;
+       6 import jakarta.validation.Valid;
+       7 import org.springframework.http.HttpStatus;
+       8 import org.springframework.http.ResponseEntity;
+     … +39 lines (ctrl+o to expand)
+
+● Write(backend\src\main\java\com\clicklease\leasedemoapp\lease\web\GlobalExcept
+       ionHandler.java)  ⎿  Wrote 112 lines to backend\src\main\java\com\clicklease\leasedemoapp\l
+     ease\web\GlobalExceptionHandler.java
+       1 package com.clicklease.leasedemoapp.lease.web;
+       2 
+       3 import com.clicklease.leasedemoapp.lease.domain.InvalidDomainVal
+         ueException;
+       4 import com.clicklease.leasedemoapp.lease.service.ApplicationNotF
+         oundException;
+       5 import com.fasterxml.jackson.databind.JsonMappingException;
+       6 import com.fasterxml.jackson.databind.exc.MismatchedInputExcepti
+         on;
+       7 import org.slf4j.Logger;
+     … +105 lines (ctrl+o to expand)
+
+● Now tests. A small shared helper first.
+
+● Write(backend\src\test\java\com\clicklease\leasedemoapp\lease\web\ApplicationR
+       equests.java)
+  ⎿  Wrote 39 lines to backend\src\test\java\com\clicklease\leasedemoapp\le
+     ase\web\ApplicationRequests.java
+       1 package com.clicklease.leasedemoapp.lease.web;
+       2 
+       3 import org.springframework.boot.test.web.client.TestRestTemplate
+         ;
+       4 import org.springframework.http.HttpEntity;
+       5 import org.springframework.http.HttpHeaders;
+       6 import org.springframework.http.HttpMethod;
+       7 import org.springframework.http.MediaType;
+       8 import org.springframework.http.ResponseEntity;
+       9 
+     … +30 lines (ctrl+o to expand)
+
+● Write(backend\src\test\java\com\clicklease\leasedemoapp\lease\web\SubmitApplic
+       ationIntegrationTest.java)
+  ⎿  Wrote 227 lines to backend\src\test\java\com\clicklease\leasedemoapp\l
+     ease\web\SubmitApplicationIntegrationTest.java
+       1 package com.clicklease.leasedemoapp.lease.web;
+       2 
+       3 import com.clicklease.leasedemoapp.PostgresContainerTest;
+       4 import com.clicklease.leasedemoapp.mockbureau.CallCounter;
+       5 import com.clicklease.leasedemoapp.mockbureau.MockBureauMode;
+       6 import com.clicklease.leasedemoapp.mockbureau.MockCreditBureau;
+       7 import com.fasterxml.jackson.databind.JsonNode;
+       8 import com.fasterxml.jackson.databind.ObjectMapper;
+       9 import org.junit.jupiter.api.AfterEach;
+      10 import org.junit.jupiter.api.Test;
+     … +217 lines (ctrl+o to expand)
+
+● Write(backend\src\test\java\com\clicklease\leasedemoapp\lease\web\SubmitValida
+       tionIntegrationTest.java)
+  ⎿  Wrote 179 lines to backend\src\test\java\com\clicklease\leasedemoapp\l
+     ease\web\SubmitValidationIntegrationTest.java
+       1 package com.clicklease.leasedemoapp.lease.web;
+       2 
+       3 import com.clicklease.leasedemoapp.PostgresContainerTest;
+       4 import com.clicklease.leasedemoapp.mockbureau.CallCounter;
+       5 import com.clicklease.leasedemoapp.mockbureau.MockBureauMode;
+       6 import com.clicklease.leasedemoapp.mockbureau.MockCreditBureau;
+       7 import com.fasterxml.jackson.databind.JsonNode;
+       8 import com.fasterxml.jackson.databind.ObjectMapper;
+       9 import org.junit.jupiter.api.AfterEach;
+      10 import org.junit.jupiter.api.BeforeEach;
+     … +169 lines (ctrl+o to expand)
+
+● Write(backend\src\test\java\com\clicklease\leasedemoapp\lease\web\TaxIdLogging
+       IntegrationTest.java)
+  ⎿  Wrote 128 lines to backend\src\test\java\com\clicklease\leasedemoapp\l
+     ease\web\TaxIdLoggingIntegrationTest.java
+       1 package com.clicklease.leasedemoapp.lease.web;
+       2 
+       3 import com.clicklease.leasedemoapp.PostgresContainerTest;
+       4 import com.clicklease.leasedemoapp.lease.persistence.LeaseApplic
+         ationRepository;
+       5 import com.clicklease.leasedemoapp.mockbureau.CallCounter;
+       6 import com.clicklease.leasedemoapp.mockbureau.MockBureauMode;
+       7 import com.clicklease.leasedemoapp.mockbureau.MockCreditBureau;
+       8 import org.junit.jupiter.api.AfterEach;
+       9 import org.junit.jupiter.api.Test;
+     … +119 lines (ctrl+o to expand)
+
+● Write(backend\src\test\java\com\clicklease\leasedemoapp\lease\service\SubmitTr
+       ansactionBoundaryTest.java)
+  ⎿  Wrote 105 lines to backend\src\test\java\com\clicklease\leasedemoapp\l
+     ease\service\SubmitTransactionBoundaryTest.java
+       1 package com.clicklease.leasedemoapp.lease.service;
+       2 
+       3 import com.clicklease.leasedemoapp.PostgresContainerTest;
+       4 import com.clicklease.leasedemoapp.lease.bureau.CreditBureauClie
+         nt;
+       5 import com.clicklease.leasedemoapp.lease.bureau.CreditCheckResul
+         t;
+       6 import com.clicklease.leasedemoapp.lease.bureau.HttpCreditBureau
+         Client;
+       7 import com.clicklease.leasedemoapp.lease.domain.ApplicationStatu
+     … +99 lines (~4 KB) (ctrl+o to expand)
+
+● Write(backend\src\test\java\com\clicklease\leasedemoapp\lease\web\GlobalExcept
+       ionHandlerTest.java)
+  ⎿  Wrote 39 lines to backend\src\test\java\com\clicklease\leasedemoapp\le
+     ase\web\GlobalExceptionHandlerTest.java
+      1 package com.clicklease.leasedemoapp.lease.web;
+      2 
+      3 import org.junit.jupiter.api.Test;
+      4 import org.junit.jupiter.api.extension.ExtendWith;
+      5 import org.springframework.boot.test.system.CapturedOutput;
+      6 import org.springframework.boot.test.system.OutputCaptureExtensio
+        n;
+      7 import org.springframework.http.HttpStatus;
+      8 import org.springframework.http.ResponseEntity;
+      9 import org.springframework.web.HttpRequestMethodNotSupportedExcep
+     … +31 lines (~1 KB) (ctrl+o to expand)
+
+● Running the new tests first.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● All 28 new tests pass. To make sure the constraint-violation log test isn't
+  vacuous, I'll briefly flip logServerErrorDetail to true and confirm the test
+  fails, then revert.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The test catches the leak when the setting is on, and the setting is back to
+  false. Now ./test.sh, run 1:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Story 4 is implemented and ./test.sh passed both times: 128 backend tests and
+  1 frontend test, with nothing failing or skipped. The second run's full output
+  contains none of the test Tax IDs. Nothing is committed.
+
+  What it does
+  - Submit (POST /api/applications): requires a UUID Idempotency-Key header. It
+    claims the key with the existing insertIfAbsent, calls the bureau once with
+    no transaction open, then writes the outcome with finalizeIfProcessing. The
+    service has no @Transactional.
+  - Replay: reusing a key returns 200 with the stored application, which may
+    still be PROCESSING, and makes no bureau call.
+  - GET /api/applications/by-key/{key}: returns 200, or 404 if the key is
+    unknown.
+  - Validation: the request DTO has Bean Validation, including @NotNull on
+    amountUsd, and its toString() is masked. Float-to-int coercion is turned off
+    in application.yml, so 1200.50 and 1200.0 are rejected with "Enter a whole
+    dollar amount".
+  - Responses: they expose only taxIdMasked.
+  - GlobalExceptionHandler: errors come back as {errors:[{field,message}]} with
+    no rejected values. Malformed JSON gets a generic message. The catch-all
+    returns a generic 500 and logs only the exception class names, never
+    messages. Spring's own errors like 405 and 415 keep their status.
+  - Postgres error details: turned off (logServerErrorDetail=false) so a
+    constraint failure can't put the failing row in logs or exception text.
+  - CLAUDE.md: I rewrote the Transactions section with your wording, and changed
+    the Layout line to say "no @Transactional" instead of "+ transactional
+    steps bean".
+
+  Tests (28 new)
+  - Submit (8): SUCCESS approve and decline, FAIL → Pending, SLOW → Pending in
+    under 2.5 s, same key twice, concurrent same key, and the by-key 200
+    and 404.
+    - In the concurrent test, two threads start together on a latch; the test
+      asserts exactly one 201 and one 200 (the 200 may show PROCESSING), one
+      row, and calls +1.
+  - Validation (11): each rejected request asserts no row was stored and the
+    bureau wasn't called.
+  - Log capture (5): an invalid Tax ID, a FAIL-mode submit (asserts the masked
+    **-***4321 does appear, proving logs are captured), malformed JSON
+    containing a Tax ID, 1200.50 with a valid Tax ID, and a database constraint
+    violation forced through the repository.
+  - Transaction boundary (2): a wrapper around the bureau client records
+    isActualTransactionActive() during the call and asserts it was false. A
+    second test proves the same check returns true inside a transaction.
+  - Catch-all unit tests (2).
+  - Every integration test sets the mode it needs, asserts counter changes
+    rather than totals, and resets the mode afterwards.
+
+  To check the constraint-violation test isn't passing by accident, I briefly
+  switched logServerErrorDetail to true. The test then failed, showing Failing 
+  row contains (..., 95-4321098, ...) in the logs, so it catches the leak. I set
+  it back to false before running ./test.sh.
+
+  Decisions for you to review
+  - Handler scope: it applies only to the lease controllers
+    (basePackageClasses), so the mock bureau and static-file 404s keep Spring's
+    default handling.
+  - Errors not about one field: they use "field": null.
+  - Tax ID validation: I used @NotNull plus @Pattern rather than @NotBlank, so a
+    blank Tax ID gets one error ("Use the format XX-XXXXXXX") instead of two.
+  - Email: the standard @Email check accepts addresses without a domain ending,
+    such as a@b. I left it as is.
+  - PLAN.md conflicts:
+    - Its Architecture section still says "Transactional steps in a separate
+      bean". You only asked me to update CLAUDE.md, so I didn't change it.
+    - PLAN.md's Story 4 doesn't actually mention a catch-all handler; I added it
+      because you asked.
+
+  Suggested commits
+  1. [ai] feat(api): add submit endpoint with idempotency and validation for the
+     service and web code, application.yml and CLAUDE.md.
+  2. [ai] test: add pending-fallback, duplicate and concurrent submission tests
+     for the submit, validation and transaction-boundary tests, plus the
+     ApplicationRequests helper they share.
+  3. [ai] feat(security): mask Tax ID in DTOs and error handling, add 
+     log-capture test for TaxIdLoggingIntegrationTest and
+     GlobalExceptionHandlerTest.
+
+  The code is spread across these, so they would mostly be a matter of which
+  files go in each.
+
+✻ Sautéed for 6m 50s · done 10:56 PM
+
+※ recap: Story 4 of the Mini Lease Application is built: the submit endpoint with no duplicate bureau calls, plus validation and Tax ID masking, and the full test suite passed twice. Next, review the diff and commit it.
+
+❯ Update docs/PLAN.md only, no code: (1) in the Architecture section, replace   
+  "Transactional steps in a separate bean" with "No @Transactional in the       
+  service; each repository write is its own short transaction; the bureau call  
+  happens between them (verified by a test)"; (2) add D19 to the decisions log: 
+  "Email uses Bean Validation's @Email, which accepts addresses like a@b;       
+  acceptable for this exercise"; (3) in Story 4 tasks, add "catch-all handler:  
+  generic 500, logs exception class names only."                                
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+● Update(docs\PLAN.md)
+  ⎿  Added 1 line
+      26  | D16 | Tests: Testcontainers (`postgres:18`) for backend; Vite
+          st for frontend pure functions; `./test.sh` runs everything | S
+          ame DB as production; one command. |
+      27  | D17 | Call counter is in memory and resets on restart | Docum
+          ented; the per-application `bureau_attempts` column persists. |
+      28  | D18 | State changes go only through guarded native queries (`
+          insertIfAbsent`, `claimForRetry`, `finalizeIfProcessing`); the
+          entity is read-only | Deviation from the aggregate-owns-state-c
+          hanges design, because the duplicate-call guarantees require co
+          nditional SQL on every write. |
+      29 +| D19 | Email uses Bean Validation's `@Email`, which accepts ad
+         +dresses like `a@b` | Acceptable for this exercise. |           
+      30 
+      31  ## 2. Requirements summary
+      32 
+
+● Update(docs\PLAN.md)
+  ⎿  Added 1 line, removed 1 line
+      48  **Components**
+      49  - `lease.domain`: `LeaseApplication` (aggregate root and JPA en
+          tity, owns state changes), value objects `TaxId`, `LeaseAmount`
+          , `CreditScore`, `Decision`, enum `ApplicationStatus`, pure `De
+          cisionPolicy`.
+      50  - `lease.bureau`: `CreditBureauClient` port returning `CreditCh
+          eckResult` (`Success(score)` | `Unavailable(reason)`); `HttpCre
+          ditBureauClient` adapter (anti-corruption layer, 2 s deadline,
+          never throws).
+      51 -- `lease.service`: `LeaseApplicationService` orchestrates submi
+         -t, retry, list, get. Transactional steps in a separate bean.   
+      51 +- `lease.service`: `LeaseApplicationService` orchestrates submi
+         +t, retry, list, get. No `@Transactional` in the service; each r
+         +epository write is its own short transaction; the bureau call h
+         +appens between them (verified by a test).                      
+      52  - `lease.persistence`: `LeaseApplicationRepository` with native
+           atomic claim/finalize queries.
+      53  - `lease.web`: controllers, DTOs (masked), `GlobalExceptionHand
+          ler`.
+      54  - `mockbureau`: scorer, behaviour mode, call counter, controlle
+          r.
+
+● Update(docs\PLAN.md)
+  ⎿  Added 1 line, removed 1 line
+      151  ### Story 4: Submit use case and API
+      152  - **Objective:** validate → claim → one bureau call → decide o
+           r Pending → save; all duplicate guarantees.
+      153  - **PRD:** §1 server validation; §2 timeout, Pending, no dupli
+           cates; §4 save; required tests 2 and 3.
+      154 -- **Tasks:** `LeaseApplicationService.submit`; `POST /api/appl
+          -ications` (requires UUID `Idempotency-Key`); `GET /by-key/{key
+          -}`; request DTO with Bean Validation and masked `toString()`; 
+          -masked response DTO; `GlobalExceptionHandler`. Keep the Tax ID
+          - out of Postgres error details (Hibernate logs the failing row
+          - on constraint violations); prefer `logServerErrorDetail=false
+          -`; the log-capture test must cover a constraint violation.    
+      154 +- **Tasks:** `LeaseApplicationService.submit`; `POST /api/appl
+          +ications` (requires UUID `Idempotency-Key`); `GET /by-key/{key
+          +}`; request DTO with Bean Validation and masked `toString()`; 
+          +masked response DTO; `GlobalExceptionHandler`; catch-all handl
+          +er: generic 500, logs exception class names only. Keep the Tax
+          + ID out of Postgres error details (Hibernate logs the failing 
+          +row on constraint violations); prefer `logServerErrorDetail=fa
+          +lse`; the log-capture test must cover a constraint violation. 
+      155  - **Depends on:** 2, 3.
+      156  - **Acceptance:** `SUCCESS` → 201 with decision, score, reason
+           , calls +1 · `FAIL`/`SLOW` → 201 Pending in < 2.5 s · same key
+            twice → same id, second is 200, calls +1 total, one row · sam
+           e key from 2 concurrent threads → calls +1, one row · invalid
+           Tax ID → 400 with no value echoed in body or logs.
+      157  - **Tests (integration):** one per acceptance item, plus log-c
+           apture test (invalid Tax ID + bureau failure; full Tax ID abse
+           nt from output).
+
+● I made all three changes to docs/PLAN.md and touched nothing else:
+
+  1. Architecture: the lease.service line now says there's no @Transactional in
+     the service, each repository write is its own short transaction, and the
+     bureau call happens between them (verified by a test).
+  2. Decisions log: added D19. The decisions table has a separate Rationale
+     column, so "Acceptable for this exercise." sits there.
+  3. Story 4 tasks: added "catch-all handler: generic 500, logs exception class
+     names only."
+
+  One more conflict in the same Architecture section: the lease.domain line
+  still says LeaseApplication "owns state changes". That contradicts D18, where
+  the entity is read-only and all writes go through the guarded queries. Want me
+  to reword that line to match D18?
+
+✻ Crunched for 11s · done 11:15 PM
+
+❯ Yes, reword it: LeaseApplication is a read-only JPA entity (value-object      
+  getters, masked toString), and state changes go only through the guarded      
+  repository queries (see D18). Make no other changes, then show me the diff.   
+
+● Update(docs\PLAN.md)
+  ⎿  Added 1 line, removed 1 line
+      46  ## 3. Architecture
+      47 
+      48  **Components**
+      49 -- `lease.domain`: `LeaseApplication` (aggregate root and JPA en
+         -tity, owns state changes), value objects `TaxId`, `LeaseAmount`
+         -, `CreditScore`, `Decision`, enum `ApplicationStatus`, pure `De
+         -cisionPolicy`.                                                 
+      49 +- `lease.domain`: `LeaseApplication` (read-only JPA entity with
+         + value-object getters and a masked `toString()`; state changes 
+         +go only through the guarded repository queries, see D18), value
+         + objects `TaxId`, `LeaseAmount`, `CreditScore`, `Decision`, enu
+         +m `ApplicationStatus`, pure `DecisionPolicy`.                  
+      50  - `lease.bureau`: `CreditBureauClient` port returning `CreditCh
+          eckResult` (`Success(score)` | `Unavailable(reason)`); `HttpCre
+          ditBureauClient` adapter (anti-corruption layer, 2 s deadline,
+          never throws).
+      51  - `lease.service`: `LeaseApplicationService` orchestrates submi
+          t, retry, list, get. No `@Transactional` in the service; each r
+          epository write is its own short transaction; the bureau call h
+          appens between them (verified by a test).
+      52  - `lease.persistence`: `LeaseApplicationRepository` with native
+           atomic claim/finalize queries.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● I reworded the LeaseApplication line and made no other changes. Here is the
+  full diff of docs/PLAN.md, covering this edit and the three from before:
+
+  @@ -28,0 +29 @@
+  +| D19 | Email uses Bean Validation's `@Email`, which accepts addresses like 
+  `a@b` | Acceptable for this exercise. |
+  @@ -48 +49 @@
+  -- `lease.domain`: `LeaseApplication` (aggregate root and JPA entity, owns 
+  state changes), value objects `TaxId`, `LeaseAmount`, `CreditScore`, 
+  `Decision`, enum `ApplicationStatus`, pure `DecisionPolicy`.
+  +- `lease.domain`: `LeaseApplication` (read-only JPA entity with value-object 
+  getters and a masked `toString()`; state changes go only through the guarded 
+  repository queries, see D18), value objects `TaxId`, `LeaseAmount`, 
+  `CreditScore`, `Decision`, enum `ApplicationStatus`, pure `DecisionPolicy`.
+  @@ -50 +51 @@
+  -- `lease.service`: `LeaseApplicationService` orchestrates submit, retry, 
+  list, get. Transactional steps in a separate bean.
+  +- `lease.service`: `LeaseApplicationService` orchestrates submit, retry, 
+  list, get. No `@Transactional` in the service; each repository write is its 
+  own short transaction; the bureau call happens between them (verified by a 
+  test).
+  @@ -153 +154 @@
+  -- **Tasks:** ... masked response DTO; `GlobalExceptionHandler`. Keep the Tax 
+  ID out of Postgres error details ...
+  +- **Tasks:** ... masked response DTO; `GlobalExceptionHandler`; catch-all 
+  handler: generic 500, logs exception class names only. Keep the Tax ID out of 
+  Postgres error details ...
+
+  The Story 4 line is shortened with ...; the text cut out is unchanged.
+
+✻ Cooked for 8s · done 11:17 PM
+
+※ recap: Story 4 of the Mini Lease Application, the submit API, is implemented, test.sh passed twice, and docs/PLAN.md now matches the code. Next, you review the diff and make the three suggested commits.
+❯ Read docs/PLAN.md and plan Story 5 only.                                      
+
+  Ran 1 shell command (ctrl+o to expand)
+
+❯ stop                                                                          
+
+● I've stopped. I only re-read the Story 5 section of docs/PLAN.md and haven't
+  written the Story 5 plan or changed any files. Tell me when you'd like me to
+  continue.
+
+✻ Sautéed for 15s · done 11:21 PM
+
+※ recap: You're building the Mini Lease Application one story at a time, and Story 4 plus the PLAN.md doc fixes are done and uncommitted. Next, once you say go, I'll write the Story 5 plan (list, detail, Pending retry) for your approval.

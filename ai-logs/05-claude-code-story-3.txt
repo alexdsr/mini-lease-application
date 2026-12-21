@@ -1,0 +1,830 @@
+ ▐▛███▛█   Claude Code v2.1.351
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~\projects\mini-lease-application
+
+▎ [✻] [✻] [✻] · Share Claude Code and earn $10 in usage credits · /passes
+
+❯ /clear                                                                        
+
+❯ Read docs/PLAN.md and plan Story 3 only. Wait for my approval before writing  
+  any files.                                                                    
+
+  Made 1 scratchpad edit +34, ran 2 shell commands (ctrl+o to expand)
+
+● I've written the Story 3 plan to C:\Users\alexd\AppData\Local\Temp\claude\s\05
+  0709177456\scratchpad\plan-for-review.md, ending with 3 questions for you
+  (SUCCESS-mode delay, counting failed calls, and reusing the BureauFailure
+  enum), and I'll wait for your approval before changing any files.
+
+✻ Cogitated for 26s · done 9:50 PM
+
+※ recap: We're building the Clicklease mini lease app, and the Story 3 plan for the mock credit bureau and its HTTP adapter is written in the scratchpad. Next, you review it and answer its three questions so I can start coding.
+
+❯ Answers: 1) yes, 2) yes, count every call including failures and hangs, 3)    
+  yes, reuse BureauFailure.                                                     
+                                                                                
+  Changes:                                                                      
+                                                                                
+  SLOW mode: respond 200 with a valid score after 3 seconds (a late success),   
+  so the test proves late answers are ignored and return Unavailable(TIMEOUT).  
+  Keep the bounded 5 s hang as one of RANDOM's failure outcomes.                
+  With RANDOM_PORT, ${server.port} resolves to 0 when the properties are bound. 
+  Make sure the adapter calls the real local port in tests. In every adapter    
+  integration test, assert that the mock's call counter increased by exactly 1, 
+  so we know the call actually reached the mock.                                
+  Executor: fixed small pool, bounded queue, cancel(true) on timeout, rejected  
+  tasks return Unavailable(ERROR), and shut down on context close.              
+  Add fixed expected scores to CreditScoreScorerTest for a few Tax IDs. Pick    
+  three demo Tax IDs: one scoring below 650, one between 650 and 699, and one   
+  700 or above, and list them in your summary for the README.                   
+                                                                                
+  Then implement as two commits' worth of changes (mock first, then adapter),   
+  run ./test.sh itself, not the halves, and report honestly.                    
+
+  Ran 1 shell command · 1 failed (ctrl+o to expand)
+
+● Plan approved with your changes. Let me check the Spring HTTP client internals
+  I'll rely on (interrupt handling) before writing code.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● No sources available; the cancel test will verify interrupt behaviour
+  empirically. Writing Part A (mock vendor).
+
+● Bash(cd C:/Users/alexd/projects/mini-lease-application/backend/src/main/java/c
+      om/clicklease/leasedemoapp && mkdir -p mockbureau lease/bureau && cd
+      mockbureau &&
+      cat…)
+  ⎿  Created backend\src\main\java\com\clicklease\leasedemoapp\mockbureau\M
+     ockBureauMode.java +13
+       1 +package com.clicklease.leasedemoapp.mockbureau;                
+       2 +                                                               
+       3 +/** How the mock vendor behaves. Switched at runtime through {@
+         +code PUT /mock-bureau/mode} (demo-only). */                    
+       4 +public enum MockBureauMode {                                   
+       5 +    /** Realistic: 200 ms to 3 s delay, about 10% HTTP 500 and 
+         +10% bounded 5 s hang. */                                       
+       6 +    RANDOM,                                                    
+       7 +    /** Every call fails immediately with HTTP 500. */         
+       8 +    FAIL,                                                      
+       9 +    /** Every call answers with a valid score after 3 s: too la
+         +te for the 2 s deadline. */                                    
+      10 +    SLOW,                                                      
+      11 +    /** Every call answers with a valid score after 200 ms. */ 
+      12 +    SUCCESS                                                    
+      13 +}                                                              
+  ⎿  Created backend\src\main\java\com\clicklease\leasedemoapp\mockbureau\R
+     andomSource.java +9
+      1 +package com.clicklease.leasedemoapp.mockbureau;                 
+      2 +                                                                
+      3 +/** Source of randomness for the mock vendor. Replaced in tests 
+        +so they are deterministic. */                                   
+      4 +@FunctionalInterface                                            
+      5 +public interface RandomSource {                                 
+      6 +                                                                
+      7 +    /** Returns a value from {@code origin} (inclusive) to {@cod
+        +e bound} (exclusive). */                                        
+      8 +    int nextInt(int origin, int bound);                         
+      9 +}                                                               
+  ⎿  Created backend\src\main\java\com\clicklease\leasedemoapp\mockbureau\S
+     leeper.java +8
+      1 +package com.clicklease.leasedemoapp.mockbureau;                 
+      2 +                                                                
+      3 +/** Simulated vendor latency. Replaced in unit tests so they don
+        +'t really wait. */                                              
+      4 +@FunctionalInterface                                            
+      5 +public interface Sleeper {                                      
+      6 +                                                                
+      7 +    void sleep(long millis) throws InterruptedException;        
+      8 +}                                                               
+  ⎿  Created backend\src\main\java\com\clicklease\leasedemoapp\mockbureau\M
+     ockBureauConfig.java +21
+       1 +package com.clicklease.leasedemoapp.mockbureau;                
+       2 +                                                               
+       3 +import org.springframework.context.annotation.Bean;            
+       4 +import org.springframework.context.annotation.Configuration;   
+       5 +                                                               
+       6 +import java.util.concurrent.ThreadLocalRandom;                 
+       7 +                                                               
+       8 +/** Real randomness and real sleeping for the running app. */  
+       9 +@Configuration                                                 
+      10 +class MockBureauConfig {                                       
+      11 +                                                               
+      12 +    @Bean                                                      
+      13 +    RandomSource randomSource() {                              
+      14 +        return (origin, bound) -> ThreadLocalRandom.current().n
+         +extInt(origin, bound);                                         
+      15 +    }                                                          
+      16 +                                                               
+      17 +    @Bean                                                      
+      18 +    Sleeper sleeper() {                                        
+      19 +        return Thread::sleep;                                  
+      20 +    }                                                          
+      21 +}                                                              
+  ⎿  Created backend\src\main\java\com\clicklease\leasedemoapp\mockbureau\C
+     reditScoreScorer.java +30
+       1 +package com.clicklease.leasedemoapp.mockbureau;                
+       2 +                                                               
+       3 +import org.springframework.stereotype.Component;               
+       4 +                                                               
+       5 +import java.nio.ByteBuffer;                                    
+       6 +import java.nio.charset.StandardCharsets;                      
+       7 +import java.security.MessageDigest;                            
+       8 +import java.security.NoSuchAlgorithmException;                 
+       9 +                                                               
+      10 +/** Deterministic score: SHA-256 of the Tax ID digits mapped to
+         + 300–850. Same Tax ID, same score. */                          
+      11 +@Component                                                     
+      12 +public class CreditScoreScorer {                               
+      13 +                                                               
+      14 +    static final int MIN = 300;                                
+      15 +    static final int MAX = 850;                                
+      16 +                                                               
+      17 +    public int score(String taxId) {                           
+      18 +        String digits = taxId.replaceAll("\\D", "");           
+      19 +        long hash = ByteBuffer.wrap(sha256(digits)).getLong(); 
+      20 +        return MIN + (int) Long.remainderUnsigned(hash, MAX - M
+         +IN + 1);                                                       
+      21 +    }                                                          
+      22 +                                                               
+      23 +    private static byte[] sha256(String text) {                
+      24 +        try {                                                  
+      25 +            return MessageDigest.getInstance("SHA-256").digest(
+         +text.getBytes(StandardCharsets.UTF_8));                        
+      26 +        } catch (NoSuchAlgorithmException e) {                 
+      27 +            throw new IllegalStateException("SHA-256 is require
+         +d by every JVM", e);                                           
+      28 +        }                                                      
+      29 +    }                                                          
+      30 +}                                                              
+  ⎿  … +3 files changed
+     backend\src\main\java\com\clicklease\leasedemoapp\mockbureau\CallCount
+     er.java
+     backend\src\main\java\com\clicklease\leasedemoapp\mockbureau\MockCredi
+     tBureau.java
+     backend\src\main\java\com\clicklease\leasedemoapp\mockbureau\MockBurea
+     uController.java
+
+● Now find the demo Tax IDs with the same algorithm (jshell, scratch only).
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Demo IDs: 12-3456789 → 466, 11-1111111 → 699, 55-5555555 → 734. Now the Part A
+  tests.
+
+● Bash(cd C:/Users/alexd/projects/mini-lease-application/backend/src/test/java/c
+      om/clicklease/leasedemoapp && mkdir -p mockbureau lease/bureau && cd
+      mockbureau &&
+      cat…)
+  ⎿  Created backend\src\test\java\com\clicklease\leasedemoapp\mockbureau\C
+     reditScoreScorerTest.java +38
+       1 +package com.clicklease.leasedemoapp.mockbureau;                
+       2 +                                                               
+       3 +import org.junit.jupiter.api.Test;                             
+       4 +import org.junit.jupiter.params.ParameterizedTest;             
+       5 +import org.junit.jupiter.params.provider.CsvSource;            
+       6 +                                                               
+       7 +import static org.assertj.core.api.Assertions.assertThat;      
+       8 +                                                               
+       9 +class CreditScoreScorerTest {                                  
+      10 +                                                               
+      11 +    private final CreditScoreScorer scorer = new CreditScoreSco
+         +rer();                                                         
+      12 +                                                               
+      13 +    /** Fixed values pin the algorithm; the three demo Tax IDs 
+         +cover each decision band. */                                   
+      14 +    @ParameterizedTest                                         
+      15 +    @CsvSource({                                               
+      16 +            "12-3456789, 466",  // demo: below 650, always Decl
+         +ined                                                           
+      17 +            "11-1111111, 699",  // demo: 650–699, Approved up t
+         +o $25,000, Declined above                                      
+      18 +            "55-5555555, 734",  // demo: 700+, always Approved 
+      19 +            "33-3333333, 316",                                 
+      20 +            "99-9999999, 826"                                  
+      21 +    })                                                         
+      22 +    void scoreIsFixedForKnownTaxIds(String taxId, int expected)
+         + {                                                             
+      23 +        assertThat(scorer.score(taxId)).isEqualTo(expected);   
+      24 +    }                                                          
+      25 +                                                               
+      26 +    @Test                                                      
+      27 +    void sameTaxIdAlwaysGivesSameScore() {                     
+      28 +        assertThat(scorer.score("12-3456789")).isEqualTo(scorer
+         +.score("12-3456789"));                                         
+      29 +    }                                                          
+      30 +                                                               
+      31 +    @Test                                                      
+      32 +    void scoreIsAlwaysWithin300To850() {                       
+      33 +        for (int i = 0; i < 10_000; i++) {                     
+      34 +            String taxId = String.format("%02d-%07d", i % 100, 
+         +i * 7919);                                                     
+      35 +            assertThat(scorer.score(taxId)).isBetween(300, 850)
+         +;                                                              
+      36 +        }                                                      
+      37 +    }                                                          
+      38 +}                                                              
+  ⎿  Created backend\src\test\java\com\clicklease\leasedemoapp\mockbureau\C
+     allCounterTest.java +57
+       1 +package com.clicklease.leasedemoapp.mockbureau;                
+       2 +                                                               
+       3 +import org.junit.jupiter.api.Test;                             
+       4 +                                                               
+       5 +import java.math.BigDecimal;                                   
+       6 +import java.util.ArrayList;                                    
+       7 +import java.util.List;                                         
+       8 +import java.util.concurrent.CountDownLatch;                    
+       9 +                                                               
+      10 +import static org.assertj.core.api.Assertions.assertThat;      
+      11 +                                                               
+      12 +class CallCounterTest {                                        
+      13 +                                                               
+      14 +    @Test                                                      
+      15 +    void costIsCallsTimesOneFifty() {                          
+      16 +        CallCounter counter = new CallCounter();               
+      17 +        assertThat(counter.costUsd()).isEqualByComparingTo("0")
+         +;                                                              
+      18 +                                                               
+      19 +        counter.increment();                                   
+      20 +        counter.increment();                                   
+      21 +        counter.increment();                                   
+      22 +                                                               
+      23 +        assertThat(counter.calls()).isEqualTo(3);              
+      24 +        assertThat(counter.costUsd()).isEqualByComparingTo(new 
+         +BigDecimal("4.50"));                                           
+      25 +    }                                                          
+      26 +                                                               
+      27 +    @Test                                                      
+      28 +    void countsEveryCallUnderConcurrency() throws InterruptedEx
+         +ception {                                                      
+      29 +        CallCounter counter = new CallCounter();               
+      30 +        int threads = 8;                                       
+      31 +        int callsPerThread = 1_000;                            
+      32 +        CountDownLatch start = new CountDownLatch(1);          
+      33 +        List<Thread> workers = new ArrayList<>();              
+      34 +        for (int t = 0; t < threads; t++) {                    
+      35 +            Thread worker = new Thread(() -> {                 
+      36 +                try {                                          
+      37 +                    start.await();                             
+      38 +                } catch (InterruptedException e) {             
+      39 +                    Thread.currentThread().interrupt();        
+      40 +                    return;                                    
+     … +17 lines (ctrl+o to expand)
+  ⎿  Created backend\src\test\java\com\clicklease\leasedemoapp\mockbureau\M
+     ockCreditBureauTest.java +103
+        1 +package com.clicklease.leasedemoapp.mockbureau;               
+        2 +                                                              
+        3 +import org.junit.jupiter.api.Test;                            
+        4 +                                                              
+        5 +import java.util.ArrayDeque;                                  
+        6 +import java.util.ArrayList;                                   
+        7 +import java.util.Deque;                                       
+        8 +import java.util.List;                                        
+        9 +import java.util.OptionalInt;                                 
+       10 +                                                              
+       11 +import static org.assertj.core.api.Assertions.assertThat;     
+       12 +                                                              
+       13 +/** Each mode with scripted randomness and a recording sleeper
+          +: no real randomness, no real waiting. */                     
+       14 +class MockCreditBureauTest {                                  
+       15 +                                                              
+       16 +    private static final String TAX_ID = "12-3456789";        
+       17 +    private static final int SCORE = 466;                     
+       18 +                                                              
+       19 +    private final ScriptedRandom random = new ScriptedRandom()
+          +;                                                             
+       20 +    private final List<Long> sleeps = new ArrayList<>();      
+       21 +    private final MockCreditBureau bureau =                   
+       22 +            new MockCreditBureau(new CreditScoreScorer(), rand
+          +om, sleeps::add);                                             
+       23 +                                                              
+       24 +    @Test                                                     
+       25 +    void defaultModeIsRandom() {                              
+       26 +        assertThat(bureau.mode()).isEqualTo(MockBureauMode.RAN
+          +DOM);                                                         
+       27 +    }                                                         
+       28 +                                                              
+       29 +    @Test                                                     
+       30 +    void successModeAnswersWithScoreAfterShortDelay() throws I
+          +nterruptedException {                                         
+       31 +        bureau.setMode(MockBureauMode.SUCCESS);               
+       32 +                                                              
+       33 +        assertThat(bureau.respond(TAX_ID)).isEqualTo(OptionalI
+          +nt.of(SCORE));                                                
+       34 +        assertThat(sleeps).containsExactly(200L);             
+       35 +    }                                                         
+       36 +                                                              
+       37 +    @Test                                                     
+       38 +    void failModeFailsImmediately() throws InterruptedExceptio
+          +n {                                                           
+       39 +        bureau.setMode(MockBureauMode.FAIL);                  
+       40 +                                                              
+     … +63 lines (ctrl+o to expand)
+  ⎿  Created backend\src\test\java\com\clicklease\leasedemoapp\mockbureau\M
+     ockBureauControllerIntegrationTest.java +108
+        1 +package com.clicklease.leasedemoapp.mockbureau;               
+        2 +                                                              
+        3 +import com.clicklease.leasedemoapp.PostgresContainerTest;     
+        4 +import org.junit.jupiter.api.AfterEach;                       
+        5 +import org.junit.jupiter.api.BeforeEach;                      
+        6 +import org.junit.jupiter.api.Test;                            
+        7 +import org.springframework.beans.factory.annotation.Autowired;
+        8 +import org.springframework.boot.test.context.SpringBootTest;  
+        9 +import org.springframework.boot.test.web.server.LocalServerPor
+          +t;                                                            
+       10 +import org.springframework.http.MediaType;                    
+       11 +import org.springframework.http.ResponseEntity;               
+       12 +import org.springframework.web.client.RestClient;             
+       13 +                                                              
+       14 +import static org.assertj.core.api.Assertions.assertThat;     
+       15 +                                                              
+       16 +/** The mock vendor's HTTP endpoints, called over real HTTP. *
+          +/                                                             
+       17 +@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment
+          +.RANDOM_PORT)                                                 
+       18 +class MockBureauControllerIntegrationTest extends PostgresCont
+          +ainerTest {                                                   
+       19 +                                                              
+       20 +    @LocalServerPort                                          
+       21 +    private int port;                                         
+       22 +                                                              
+       23 +    @Autowired                                                
+       24 +    private MockCreditBureau bureau;                          
+       25 +                                                              
+       26 +    @Autowired                                                
+       27 +    private CallCounter counter;                              
+       28 +                                                              
+       29 +    private RestClient http;                                  
+       30 +                                                              
+       31 +    @BeforeEach                                               
+       32 +    void setUp() {                                            
+       33 +        http = RestClient.builder()                           
+       34 +                .baseUrl("http://localhost:" + port + "/mock-b
+          +ureau")                                                       
+       35 +                .defaultStatusHandler(status -> true, (request
+          +, response) -> { })                                           
+       36 +                .build();                                     
+       37 +    }                                                         
+       38 +                                                              
+       39 +    @AfterEach                                                
+       40 +    void resetMode() {                                        
+     … +68 lines (ctrl+o to expand)
+
+● Part B: the adapter.
+
+● Bash(cd C:/Users/alexd/projects/mini-lease-application/backend/src/main/java/c
+      om/clicklease/leasedemoapp/lease/bureau &&
+      cat > CreditBureauClient.java <<'EOF'…)
+  ⎿  package com.clicklease.leasedemoapp;
+
+     import org.springframework.boot.SpringApplication;
+     … +12 lines (ctrl+o to expand)
+  ⎿  Created backend\src\main\java\com\clicklease\leasedemoapp\lease\bureau
+     \CreditBureauClient.java +9
+      1 +package com.clicklease.leasedemoapp.lease.bureau;               
+      2 +                                                                
+      3 +import com.clicklease.leasedemoapp.lease.domain.TaxId;          
+      4 +                                                                
+      5 +/** Port to the credit bureau. Implementations never throw: ever
+        +y problem becomes {@code Unavailable}. */                       
+      6 +public interface CreditBureauClient {                           
+      7 +                                                                
+      8 +    CreditCheckResult check(TaxId taxId);                       
+      9 +}                                                               
+  ⎿  Created backend\src\main\java\com\clicklease\leasedemoapp\lease\bureau
+     \CreditCheckResult.java +14
+       1 +package com.clicklease.leasedemoapp.lease.bureau;              
+       2 +                                                               
+       3 +import com.clicklease.leasedemoapp.lease.domain.BureauFailure; 
+       4 +import com.clicklease.leasedemoapp.lease.domain.CreditScore;   
+       5 +                                                               
+       6 +/** Outcome of one bureau call: a valid score, or the reason th
+         +ere is none. */                                                
+       7 +public sealed interface CreditCheckResult {                    
+       8 +                                                               
+       9 +    record Success(CreditScore score) implements CreditCheckRes
+         +ult {                                                          
+      10 +    }                                                          
+      11 +                                                               
+      12 +    record Unavailable(BureauFailure reason) implements CreditC
+         +heckResult {                                                   
+      13 +    }                                                          
+      14 +}                                                              
+  ⎿  Created backend\src\main\java\com\clicklease\leasedemoapp\lease\bureau
+     \BureauProperties.java +17
+       1 +package com.clicklease.leasedemoapp.lease.bureau;              
+       2 +                                                               
+       3 +import org.springframework.boot.context.properties.Configuratio
+         +nProperties;                                                   
+       4 +                                                               
+       5 +import java.time.Duration;                                     
+       6 +                                                               
+       7 +/**                                                            
+       8 + * Bureau adapter settings ({@code bureau.*} in application.yml
+         +).                                                             
+       9 + *                                                             
+      10 + * @param baseUrl        vendor base URL; blank means this app'
+         +s own mock bureau on the port the                              
+      11 + *                       embedded server actually started on (a
+         +lso correct for random test ports)                             
+      12 + * @param timeout        overall deadline for one call, from su
+         +bmission to parsed body                                        
+      13 + * @param connectTimeout TCP connect timeout                   
+      14 + */                                                            
+      15 +@ConfigurationProperties("bureau")                             
+      16 +public record BureauProperties(String baseUrl, Duration timeout
+         +, Duration connectTimeout) {                                   
+      17 +}                                                              
+  ⎿  Created backend\src\main\java\com\clicklease\leasedemoapp\lease\bureau
+     \HttpCreditBureauClient.java +185
+        1 +package com.clicklease.leasedemoapp.lease.bureau;             
+        2 +                                                              
+        3 +import com.clicklease.leasedemoapp.lease.domain.BureauFailure;
+        4 +import com.clicklease.leasedemoapp.lease.domain.CreditScore;  
+        5 +import com.clicklease.leasedemoapp.lease.domain.InvalidDomainV
+          +alueException;                                                
+        6 +import com.clicklease.leasedemoapp.lease.domain.TaxId;        
+        7 +import org.slf4j.Logger;                                      
+        8 +import org.slf4j.LoggerFactory;                               
+        9 +import org.springframework.beans.factory.DisposableBean;      
+       10 +import org.springframework.beans.factory.annotation.Autowired;
+       11 +import org.springframework.boot.web.context.WebServerInitializ
+          +edEvent;                                                      
+       12 +import org.springframework.context.ApplicationListener;       
+       13 +import org.springframework.http.MediaType;                    
+       14 +import org.springframework.http.client.JdkClientHttpRequestFac
+          +tory;                                                         
+       15 +import org.springframework.stereotype.Component;              
+       16 +import org.springframework.util.StringUtils;                  
+       17 +import org.springframework.web.client.RestClient;             
+       18 +                                                              
+       19 +import java.net.http.HttpClient;                              
+       20 +import java.net.http.HttpConnectTimeoutException;             
+       21 +import java.net.http.HttpTimeoutException;                    
+       22 +import java.time.Duration;                                    
+       23 +import java.util.concurrent.ArrayBlockingQueue;               
+       24 +import java.util.concurrent.ExecutionException;               
+       25 +import java.util.concurrent.ExecutorService;                  
+       26 +import java.util.concurrent.Future;                           
+       27 +import java.util.concurrent.RejectedExecutionException;       
+       28 +import java.util.concurrent.ThreadFactory;                    
+       29 +import java.util.concurrent.ThreadPoolExecutor;               
+       30 +import java.util.concurrent.TimeUnit;                         
+       31 +import java.util.concurrent.TimeoutException;                 
+       32 +import java.util.concurrent.atomic.AtomicInteger;             
+       33 +                                                              
+       34 +/**                                                           
+       35 + * Anti-corruption layer for the credit bureau over HTTP.     
+       36 + *                                                            
+       37 + * <p>A read timeout alone does not cap total time (a slow ser
+          +ver can drip bytes), so each call                             
+       38 + * runs on a small bounded pool and the caller waits at most {
+          +@code bureau.timeout}. On the                                 
+       39 + * deadline the call is cancelled and its late answer is ignor
+          +ed. Every failure becomes                                     
+       40 + * {@link CreditCheckResult.Unavailable}; nothing is thrown an
+          +d nothing is retried (each call costs                         
+     … +145 lines (ctrl+o to expand)
+  ⎿  Updated backend\src\main\java\com\clicklease\leasedemoapp\LeaseDemoApp
+     lication.java +2
+       2 
+       3  import org.springframework.boot.SpringApplication;
+       4  import org.springframework.boot.autoconfigure.SpringBootApplica
+          tion;
+       5 +import org.springframework.boot.context.properties.Configuratio
+         +nPropertiesScan;                                               
+       6 
+       7  @SpringBootApplication
+       8 +@ConfigurationPropertiesScan                                   
+       9  public class LeaseDemoApplication {
+      10 
+      11      public static void main(String[] args) {
+  ⎿  … +1 file changed
+     backend\src\main\resources\application.yml
+
+● Now the adapter tests: integration against the real mock, plus stub-server
+  tests for cases the real mock never produces.
+
+● Bash(cd C:/Users/alexd/projects/mini-lease-application/backend/src/test/java/c
+      om/clicklease/leasedemoapp/lease/bureau &&
+      cat > HttpCreditBureauClientIntegrationTest.…)
+  ⎿  Created backend\src\test\java\com\clicklease\leasedemoapp\lease\bureau
+     \HttpCreditBureauClientIntegrationTest.java +77
+       1 +package com.clicklease.leasedemoapp.lease.bureau;              
+       2 +                                                               
+       3 +import com.clicklease.leasedemoapp.PostgresContainerTest;      
+       4 +import com.clicklease.leasedemoapp.lease.domain.BureauFailure; 
+       5 +import com.clicklease.leasedemoapp.lease.domain.CreditScore;   
+       6 +import com.clicklease.leasedemoapp.lease.domain.TaxId;         
+       7 +import com.clicklease.leasedemoapp.mockbureau.CallCounter;     
+       8 +import com.clicklease.leasedemoapp.mockbureau.MockBureauMode;  
+       9 +import com.clicklease.leasedemoapp.mockbureau.MockCreditBureau;
+      10 +import org.junit.jupiter.api.AfterEach;                        
+      11 +import org.junit.jupiter.api.Test;                             
+      12 +import org.springframework.beans.factory.annotation.Autowired; 
+      13 +import org.springframework.boot.test.context.SpringBootTest;   
+      14 +                                                               
+      15 +import java.time.Duration;                                     
+      16 +                                                               
+      17 +import static org.assertj.core.api.Assertions.assertThat;      
+      18 +                                                               
+      19 +/**                                                            
+      20 + * The Spring-wired adapter against the real mock bureau over H
+         +TTP, in each forced mode. Each test                            
+      21 + * asserts the mock counted exactly one call, proving the reque
+         +st reached it on the random port.                              
+      22 + */                                                            
+      23 +@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.
+         +RANDOM_PORT)                                                   
+      24 +class HttpCreditBureauClientIntegrationTest extends PostgresCon
+         +tainerTest {                                                   
+      25 +                                                               
+      26 +    private static final TaxId TAX_ID = new TaxId("12-3456789")
+         +;                                                              
+      27 +                                                               
+      28 +    @Autowired                                                 
+      29 +    private CreditBureauClient client;                         
+      30 +                                                               
+      31 +    @Autowired                                                 
+      32 +    private MockCreditBureau mock;                             
+      33 +                                                               
+      34 +    @Autowired                                                 
+      35 +    private CallCounter counter;                               
+      36 +                                                               
+      37 +    @AfterEach                                                 
+      38 +    void resetMode() {                                         
+      39 +        mock.setMode(MockBureauMode.RANDOM);                   
+      40 +    }                                                          
+     … +37 lines (ctrl+o to expand)
+  ⎿  Created backend\src\test\java\com\clicklease\leasedemoapp\lease\bureau
+     \StubBureauServer.java +78
+       1 +package com.clicklease.leasedemoapp.lease.bureau;              
+       2 +                                                               
+       3 +import com.sun.net.httpserver.HttpServer;                      
+       4 +                                                               
+       5 +import java.io.IOException;                                    
+       6 +import java.io.OutputStream;                                   
+       7 +import java.net.InetSocketAddress;                             
+       8 +import java.nio.charset.StandardCharsets;                      
+       9 +import java.util.concurrent.CountDownLatch;                    
+      10 +import java.util.concurrent.Executors;                         
+      11 +import java.util.concurrent.TimeUnit;                          
+      12 +import java.util.concurrent.atomic.AtomicInteger;              
+      13 +                                                               
+      14 +/**                                                            
+      15 + * Test-only vendor (JDK built-in HTTP server) for answers the 
+         +real mock never gives: malformed or                            
+      16 + * out-of-range bodies, and an indefinite hang. Counts the call
+         +s it receives.                                                 
+      17 + */                                                            
+      18 +final class StubBureauServer implements AutoCloseable {        
+      19 +                                                               
+      20 +    private final HttpServer server;                           
+      21 +    private final AtomicInteger calls = new AtomicInteger();   
+      22 +    private final CountDownLatch release = new CountDownLatch(1
+         +);                                                             
+      23 +    private volatile int status = 200;                         
+      24 +    private volatile String contentType = "application/json";  
+      25 +    private volatile String body = "{\"score\":700}";          
+      26 +    private volatile boolean hang;                             
+      27 +                                                               
+      28 +    StubBureauServer() throws IOException {                    
+      29 +        server = HttpServer.create(new InetSocketAddress("local
+         +host", 0), 0);                                                 
+      30 +        server.setExecutor(Executors.newCachedThreadPool());   
+      31 +        server.createContext(HttpCreditBureauClient.SCORE_PATH,
+         + exchange -> {                                                 
+      32 +            calls.incrementAndGet();                           
+      33 +            exchange.getRequestBody().readAllBytes();          
+      34 +            if (hang) {                                        
+      35 +                try {                                          
+      36 +                    release.await(10, TimeUnit.SECONDS);       
+      37 +                } catch (InterruptedException e) {             
+      38 +                    Thread.currentThread().interrupt();        
+      39 +                }                                              
+      40 +            }                                                  
+     … +38 lines (ctrl+o to expand)
+  ⎿  Created backend\src\test\java\com\clicklease\leasedemoapp\lease\bureau
+     \HttpCreditBureauClientTest.java +126
+        1 +package com.clicklease.leasedemoapp.lease.bureau;             
+        2 +                                                              
+        3 +import com.clicklease.leasedemoapp.lease.domain.BureauFailure;
+        4 +import com.clicklease.leasedemoapp.lease.domain.CreditScore;  
+        5 +import com.clicklease.leasedemoapp.lease.domain.TaxId;        
+        6 +import org.junit.jupiter.api.AfterEach;                       
+        7 +import org.junit.jupiter.api.Test;                            
+        8 +import org.junit.jupiter.params.ParameterizedTest;            
+        9 +import org.junit.jupiter.params.provider.CsvSource;           
+       10 +                                                              
+       11 +import java.io.IOException;                                   
+       12 +import java.net.ServerSocket;                                 
+       13 +import java.time.Duration;                                    
+       14 +import java.util.concurrent.ArrayBlockingQueue;               
+       15 +import java.util.concurrent.ExecutorService;                  
+       16 +import java.util.concurrent.Executors;                        
+       17 +import java.util.concurrent.ThreadPoolExecutor;               
+       18 +import java.util.concurrent.TimeUnit;                         
+       19 +                                                              
+       20 +import static org.assertj.core.api.Assertions.assertThat;     
+       21 +                                                              
+       22 +/** Failure translation and executor behaviour, against a stub
+          + vendor. No Spring context. */                                
+       23 +class HttpCreditBureauClientTest {                            
+       24 +                                                              
+       25 +    private static final TaxId TAX_ID = new TaxId("12-3456789"
+          +);                                                            
+       26 +                                                              
+       27 +    private final StubBureauServer stub;                      
+       28 +                                                              
+       29 +    HttpCreditBureauClientTest() throws IOException {         
+       30 +        stub = new StubBureauServer();                        
+       31 +    }                                                         
+       32 +                                                              
+       33 +    @AfterEach                                                
+       34 +    void stopStub() {                                         
+       35 +        stub.close();                                         
+       36 +    }                                                         
+       37 +                                                              
+       38 +    private static HttpCreditBureauClient client(String baseUr
+          +l, Duration timeout, ExecutorService executor) {              
+       39 +        return new HttpCreditBureauClient(                    
+       40 +                new BureauProperties(baseUrl, timeout, Duratio
+          +n.ofMillis(500)), executor);                                  
+     … +86 lines (ctrl+o to expand)
+
+● Running the full ./test.sh.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● All green. One extra check: confirm the full Tax ID never appears in the test
+  log output.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● I've implemented Story 3 as you asked (mock vendor first, then the adapter)
+  and ./test.sh passes: 100 backend tests, 0 failures, then the frontend Vitest
+  run. Nothing is committed.
+
+  Changes you asked for
+  - SLOW mode: returns 200 with a valid score after 3 s. The integration test
+    gets Unavailable(TIMEOUT) between 2.0 and 2.5 s, so the late answer is
+    ignored. The bounded 5 s hang is now one of RANDOM's failure outcomes (about
+    10% 500s and 10% hangs).
+  - Random port: bureau.base-url is blank by default. In that case the adapter
+    waits until the web server has started and uses the port it actually got, so
+    ${server.port}=0 is never used. You can set BUREAU_BASE_URL to call a
+    different vendor. Every adapter integration test checks that the mock's call
+    counter went up by exactly 1.
+  - Executor: 4 threads with a queue of 16. On timeout it calls cancel(true), a
+    rejected task returns Unavailable(ERROR), and the pool shuts down when the
+    app closes.
+    - A test checks that the cancel really frees the worker thread. A separate
+      read timeout, 1 s after the deadline, frees the thread even if the HTTP
+      call ignores the interrupt.
+    - Another test checks that a rejected task returns Unavailable(ERROR)
+      without calling the bureau, and a third checks the shutdown.
+  - Fixed scores: CreditScoreScorerTest now checks fixed expected scores for
+    five Tax IDs.
+
+  Changes from the plan
+  - Stub server for bad answers: the real mock never sends malformed bodies or
+    out-of-range scores, so HttpCreditBureauClientTest uses a small test-only
+    server built into the JDK (no new dependency). It covers bad JSON, {}, null
+    or non-number scores, 299 and 851, a text/html reply, 503 and 404. Those
+    tests check that the stub's own counter went up by exactly 1, not the
+    mock's.
+  - Connection refused: this test can't check any counter because the request
+    never reaches a server.
+  - Bad Tax ID sent to the mock: returns 400, still counts as a billed call, and
+    the body doesn't repeat the value back.
+
+  Demo Tax IDs for the README
+
+  ┌────────────┬───────┬───────────────────────────────────────────┐
+  │   Tax ID   │ Score │                  Result                   │
+  ├────────────┼───────┼───────────────────────────────────────────┤
+  │ 12-3456789 │ 466   │ Always Declined                           │
+  ├────────────┼───────┼───────────────────────────────────────────┤
+  │ 11-1111111 │ 699   │ Approved up to $25,000, Declined above it │
+  ├────────────┼───────┼───────────────────────────────────────────┤
+  │ 55-5555555 │ 734   │ Always Approved                           │
+  └────────────┴───────┴───────────────────────────────────────────┘
+
+  One problem from Story 2 (not fixed): I searched the test output for the full
+  Tax ID. It doesn't appear in anything Story 3 logs, but it appears twice in
+  Postgres errors from LeaseApplicationRepositoryTest. When a database rule
+  rejects a row, Hibernate's error logging prints the whole row, Tax ID
+  included. Hiding it in application.yml would mean quieting the logger
+  org.hibernate.engine.jdbc.spi.SqlExceptionHelper. The Story 4 log-capture test
+  should cover this case. Do you want that fix in Story 4?
+
+  Commit split
+  - Mock commit: everything under mockbureau/ in main and test.
+  - Adapter commit:
+    - everything under lease/bureau/ in main and test
+    - the @ConfigurationPropertiesScan line in LeaseDemoApplication.java
+    - the bureau: block in application.yml
+
+✻ Churned for 5m 0s · done 10:05 PM
+
+❯ `                                                                             
+  Yes, fix the error-detail leak in Story 4. Prefer the PostgreSQL JDBC         
+  driver's logServerErrorDetail=false (set through                              
+  spring.datasource.hikari.data-source-properties, so it also applies under     
+  Testcontainers) over silencing the SqlExceptionHelper logger; verify the      
+  property is supported by our driver version.                                  
+                                                                                
+  For now, update docs/PLAN.md only; don't change any code:                     
+                                                                                
+  Story 4 tasks: add "Keep the Tax ID out of Postgres error details (Hibernate  
+  logs the failing row on constraint violations); prefer                        
+  logServerErrorDetail=false; the log-capture test must cover a constraint      
+  violation."                                                                   
+  Story 9 tasks: add the demo Tax IDs: 12-3456789 (466, always Declined),       
+  11-1111111 (699, Approved up to $25,000, Declined above), 55-5555555 (734,    
+  always Approved).                                                             
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Driver is pgjdbc 42.7.11; let me confirm it defines logServerErrorDetail.
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Confirmed: pgjdbc 42.7.11 has logServerErrorDetail (it defaults to true and
+  controls whether exception messages include the server's error detail). Now
+  updating PLAN.md.
+
+● Bash(cd C:/Users/alexd/projects/mini-lease-application && python - <<'EOF'
+      p='docs/PLAN.md'; s=open(p,encoding='utf-8').read()…)
+  ⎿   docs/PLAN.md | 3 ++-
+      1 file changed, 2 insertions(+), 1 deletion(-)
+     +  - Demo Tax IDs: `12-3456789` (466, always Declined), `11-1111111` (
+     … +2 lines (ctrl+o to expand)
+  ⎿  Updated docs\PLAN.md +2 -1
+      150  ### Story 4: Submit use case and API
+      151  - **Objective:** validate → claim → one bureau call → decide o
+           r Pending → save; all duplicate guarantees.
+      152  - **PRD:** §1 server validation; §2 timeout, Pending, no dupli
+           cates; §4 save; required tests 2 and 3.
+      153 -- **Tasks:** `LeaseApplicationService.submit`; `POST /api/appl
+          -ications` (requires UUID `Idempotency-Key`); `GET /by-key/{key
+          -}`; request DTO with Bean Validation and masked `toString()`; 
+          -masked response DTO; `GlobalExceptionHandler`.                
+      153 +- **Tasks:** `LeaseApplicationService.submit`; `POST /api/appl
+          +ications` (requires UUID `Idempotency-Key`); `GET /by-key/{key
+          +}`; request DTO with Bean Validation and masked `toString()`; 
+          +masked response DTO; `GlobalExceptionHandler`. Keep the Tax ID
+          + out of Postgres error details (Hibernate logs the failing row
+          + on constraint violations); prefer `logServerErrorDetail=false
+          +`; the log-capture test must cover a constraint violation.    
+      154  - **Depends on:** 2, 3.
+      155  - **Acceptance:** `SUCCESS` → 201 with decision, score, reason
+           , calls +1 · `FAIL`/`SLOW` → 201 Pending in < 2.5 s · same key
+            twice → same id, second is 200, calls +1 total, one row · sam
+           e key from 2 concurrent threads → calls +1, one row · invalid
+           Tax ID → 400 with no value echoed in body or logs.
+      156  - **Tests (integration):** one per acceptance item, plus log-c
+           apture test (invalid Tax ID + bureau failure; full Tax ID abse
+           nt from output).
+     ...
+      199  - **Objective:** everything reviewers asked for besides code.
+      200  - **Tasks:**
+      201    - `README.md`: prerequisites (Docker; JDK 17 for tests; Wind
+           ows → Git Bash or WSL for `test.sh`), `docker compose up --bui
+           ld`, `./test.sh`, URLs, bureau modes, demo Tax IDs with known
+           scores, short assumptions list.
+      202 +  - Demo Tax IDs: `12-3456789` (466, always Declined), `11-111
+          +1111` (699, Approved up to $25,000, Declined above), `55-55555
+          +55` (734, always Approved).                                   
+      203    - `PROCESS.md` (~1 page): plan-first approach; prompts and o
+           utcomes per step; ≥ 2 real AI mistakes and how they were caugh
+           t; hand-written fixes; verification; time spent; next hour.
+      204    - `ai-logs/`: this planning chat plus every Claude Code sess
+           ion, unedited (`/export` at the end of each session).
+      205    - Video (2–5 min): validation error → Approved → Declined →
+           mode `FAIL` → Pending → mode `SUCCESS` → Retry → cost meter +1
+            → double click / refresh, cost unchanged → status filter → ma
+           sked Tax ID → restart, data persists → `./test.sh` passing.
+  Ran 1 shell command (ctrl+o to expand)
+
+● I've updated docs/PLAN.md with both additions and changed no code.
+
+  - Story 4 tasks: your sentence is appended to the end of the Tasks line.
+  - Story 9 tasks: a new sub-bullet under the README item lists the three demo
+    Tax IDs with their scores and results.
+
+  Is logServerErrorDetail supported? Yes. The driver in the build is pgjdbc
+  42.7.11, and I confirmed the property is defined there and is on by default.
+  Its built-in description reads: "Include full server error detail in exception
+  messages. If disabled then only the error itself will be included." The
+  "Failing row contains (…)" text that leaked is exactly that detail. Setting
+  the property to false through spring.datasource.hikari.data-source-properties
+  should remove it, including under Testcontainers. The Story 4 log-capture test
+  will confirm that.
+
+  I didn't run ./test.sh because only the docs changed. The Story 3 code from
+  the last step is still uncommitted, waiting for your review.
+
+✻ Cooked for 25s · done 10:28 PM
+
+※ recap: Story 3 (mock credit bureau and HTTP adapter) is built, all tests pass, and docs/PLAN.md now has the Story 4 Postgres error-detail fix and the demo Tax IDs. Next, you review the diff and commit it as two commits: mock first, then adapter.

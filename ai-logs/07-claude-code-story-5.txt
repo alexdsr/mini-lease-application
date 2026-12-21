@@ -1,0 +1,590 @@
+ ▐▛███▛█   Claude Code v2.1.351
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~\projects\mini-lease-application
+
+▎ [✻] [✻] [✻] · Share Claude Code and earn $10 in usage credits · /passes
+
+❯ /clear                                                                        
+
+❯ Read docs/PLAN.md and plan Story 5 only. Wait for my approval before writing  
+  any files.                                                                    
+
+  Made 1 scratchpad edit +37, searched for 1 pattern, ran 3 shell commands (ctrl+o to expand)
+
+● I've put the Story 5 plan in C:\Users\alexd\AppData\Local\Temp\claude\s\878646
+  814478\scratchpad\plan-for-review.md with one open question: should the list
+  filter accept ?status=PROCESSING? I'll wait for your approval before changing
+  anything in the project.
+
+✻ Churned for 23s · done Sunday 11:34 PM
+
+※ recap: The goal is Story 5: the list, filter and detail endpoints plus race-safe retry, and its plan is in the scratchpad file for your review. Next, approve it or comment, and say whether the filter should accept PROCESSING.
+
+❯ Approved, with these changes:                                                 
+                                                                                
+  Yes, allow ?status=PROCESSING.                                                
+  Change the 409 message to: "This application can't be retried right now: it's 
+  either already decided or a retry is in progress."                            
+  In docs/PLAN.md, Story 7 tasks, add: "After a 409 from Retry, reload the      
+  application detail to show its current status."                               
+                                                                                
+  Then implement, run ./test.sh twice, and report honestly.                     
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Now the service: shared finalize helper, plus list/get/retry.
+
+● Bash(cd /c/Users/alexd/projects/mini-lease-application/backend/src/main/java/c
+      om/clicklease/leasedemoapp/lease && python -
+      service/LeaseApplicationService.java <<'EO…)
+  ⎿  service/LeaseApplicationService.java: Java source, ASCII text
+  ⎿  Updated backend\src\main\java\com\clicklease\leasedemoapp\lease\servic
+     e\LeaseApplicationService.java +49 -9
+       7  import com.clicklease.leasedemoapp.lease.domain.DecisionPolicy;
+       8  import com.clicklease.leasedemoapp.lease.domain.LeaseAmount;
+       9  import com.clicklease.leasedemoapp.lease.domain.LeaseApplicatio
+          n;
+      10 +import com.clicklease.leasedemoapp.lease.domain.TaxId;         
+      11  import com.clicklease.leasedemoapp.lease.persistence.LeaseAppli
+          cationRepository;
+      12  import org.slf4j.Logger;
+      13  import org.slf4j.LoggerFactory;
+      14  import org.springframework.stereotype.Service;
+      15 
+      16  import java.time.Instant;
+      17 +import java.util.List;                                         
+      18  import java.util.Optional;
+      19  import java.util.UUID;
+      20 
+     ...
+       56          }
+       57 
+       58          long id = claimed.get();
+       57 -        Decision decision = decide(bureau.check(command.taxId(
+          -)), command.amount());                                        
+       59 +        LeaseApplication saved = checkAndFinalize(id, command.
+          +taxId(), command.amount());                                   
+       60 +        log.info("Application {} for {} is {}", id, command.ta
+          +xId(), saved.status());                                       
+       61 +        return new SubmitResult(saved, true);                 
+       62 +    }                                                         
+       63 +                                                              
+       64 +    /**                                                       
+       65 +     * Retries a PENDING application (or one stuck in PROCESSI
+          +NG past the stale window). The                                
+       66 +     * conditional claim decides atomically who may call the b
+          +ureau; everyone else gets                                     
+       67 +     * {@link RetryNotAllowedException} without a call.       
+       68 +     */                                                       
+       69 +    public LeaseApplication retry(long id) {                  
+       70 +        if (repository.claimForRetry(id) == 0) {              
+       71 +            if (!repository.existsById(id)) {                 
+       72 +                throw new ApplicationNotFoundException();     
+       73 +            }                                                 
+       74 +            log.info("Retry of application {} refused; not cla
+          +imable", id);                                                 
+       75 +            throw new RetryNotAllowedException();             
+       76 +        }                                                     
+       77 +                                                              
+       78 +        LeaseApplication claimed = repository.findById(id).orE
+          +lseThrow(ApplicationNotFoundException::new);                  
+       79 +        LeaseApplication saved = checkAndFinalize(id, claimed.
+          +taxId(), claimed.amount());                                   
+       80 +        log.info("Retry of application {} is {} (attempt {})",
+          + id, saved.status(), saved.bureauAttempts());                 
+     … +42 lines (ctrl+o to expand)
+  ⎿  Created backend\src\main\java\com\clicklease\leasedemoapp\lease\servic
+     e\RetryNotAllowedException.java +9
+      1 +package com.clicklease.leasedemoapp.lease.service;              
+      2 +                                                                
+      3 +/** The application exists but cannot be claimed for a retry (al
+        +ready decided, or a retry is running). */                       
+      4 +public class RetryNotAllowedException extends RuntimeException {
+      5 +                                                                
+      6 +    public RetryNotAllowedException() {                         
+      7 +        super("This application can't be retried right now: it's
+        + either already decided or a retry is in progress.");           
+      8 +    }                                                           
+      9 +}                                                               
+  ⎿  Created backend\src\main\java\com\clicklease\leasedemoapp\lease\web\Ap
+     plicationListItem.java +26
+       1 +package com.clicklease.leasedemoapp.lease.web;                 
+       2 +                                                               
+       3 +import com.clicklease.leasedemoapp.lease.domain.ApplicationStat
+         +us;                                                            
+       4 +import com.clicklease.leasedemoapp.lease.domain.LeaseApplicatio
+         +n;                                                             
+       5 +                                                               
+       6 +import java.time.Instant;                                      
+       7 +                                                               
+       8 +/** One row of the applications list. Only the masked Tax ID is
+         + exposed. */                                                   
+       9 +public record ApplicationListItem(                             
+      10 +        long id,                                               
+      11 +        String businessName,                                   
+      12 +        int amountUsd,                                         
+      13 +        ApplicationStatus status,                              
+      14 +        Instant createdAt,                                     
+      15 +        String taxIdMasked) {                                  
+      16 +                                                               
+      17 +    static ApplicationListItem from(LeaseApplication app) {    
+      18 +        return new ApplicationListItem(                        
+      19 +                app.id(),                                      
+      20 +                app.businessName(),                            
+      21 +                app.amount().usd(),                            
+      22 +                app.status(),                                  
+      23 +                app.createdAt(),                               
+      24 +                app.taxId().masked());                         
+      25 +    }                                                          
+      26 +}                                                              
+
+● Controller and exception handler:
+
+● Bash(cd /c/Users/alexd/projects/mini-lease-application/backend/src/main/java/c
+      om/clicklease/leasedemoapp/lease/web && python - <<'EOF'
+      p='LeaseApplicationController.…)
+  ⎿  Updated backend\src\main\java\com\clicklease\leasedemoapp\lease\web\Le
+     aseApplicationController.java +20
+      1  package com.clicklease.leasedemoapp.lease.web;
+      2 
+      3 +import com.clicklease.leasedemoapp.lease.domain.ApplicationStatu
+        +s;                                                              
+      4  import com.clicklease.leasedemoapp.lease.service.ApplicationNotF
+         oundException;
+      5  import com.clicklease.leasedemoapp.lease.service.LeaseApplicatio
+         nService;
+      6  import com.clicklease.leasedemoapp.lease.service.SubmitResult;
+     ...
+      13  import org.springframework.web.bind.annotation.RequestBody;
+      14  import org.springframework.web.bind.annotation.RequestHeader;
+      15  import org.springframework.web.bind.annotation.RequestMapping;
+      16 +import org.springframework.web.bind.annotation.RequestParam;   
+      17  import org.springframework.web.bind.annotation.RestController;
+      18 
+      19 +import java.util.List;                                         
+      20  import java.util.UUID;
+      21 
+      22  @RestController
+     ...
+      40                  .body(ApplicationResponse.from(result.applicati
+          on()));
+      41      }
+      42 
+      43 +    /** Newest first; {@code status} optionally filters (any st
+         +atus, including PROCESSING). */                                
+      44 +    @GetMapping                                                
+      45 +    public List<ApplicationListItem> list(@RequestParam(name = 
+         +"status", required = false) ApplicationStatus status) {        
+      46 +        return service.list(status).stream().map(ApplicationLis
+         +tItem::from).toList();                                         
+      47 +    }                                                          
+      48 +                                                               
+      49 +    @GetMapping("/{id}")                                       
+      50 +    public ApplicationResponse get(@PathVariable("id") long id)
+         + {                                                             
+      51 +        return ApplicationResponse.from(service.get(id));      
+      52 +    }                                                          
+      53 +                                                               
+      54 +    /** 200 with the outcome; 409 if the application is not cla
+         +imable; 404 if unknown. */                                     
+      55 +    @PostMapping("/{id}/retry")                                
+      56 +    public ApplicationResponse retry(@PathVariable("id") long i
+         +d) {                                                           
+      57 +        return ApplicationResponse.from(service.retry(id));    
+      58 +    }                                                          
+      59 +                                                               
+      60      /** Lets the UI recover the result after a refresh, knowing
+           only its idempotency key (D11). */
+      61      @GetMapping("/by-key/{key}")
+      62      public ApplicationResponse byKey(@PathVariable("key") UUID 
+          key) {
+  ⎿  Updated backend\src\main\java\com\clicklease\leasedemoapp\lease\web\Gl
+     obalExceptionHandler.java +21 -2
+      2 
+      3  import com.clicklease.leasedemoapp.lease.domain.InvalidDomainVal
+         ueException;
+      4  import com.clicklease.leasedemoapp.lease.service.ApplicationNotF
+         oundException;
+      5 +import com.clicklease.leasedemoapp.lease.service.RetryNotAllowed
+        +Exception;                                                      
+      6  import com.fasterxml.jackson.databind.JsonMappingException;
+      7  import com.fasterxml.jackson.databind.exc.MismatchedInputExcepti
+         on;
+      8  import org.slf4j.Logger;
+     ...
+      19  import org.springframework.web.bind.annotation.RestControllerAd
+          vice;
+      20  import org.springframework.web.method.annotation.MethodArgument
+          TypeMismatchException;
+      21 
+      22 +import java.util.Arrays;                                       
+      23  import java.util.Comparator;
+      24  import java.util.List;
+      25 +import java.util.UUID;                                         
+      26 +import java.util.stream.Collectors;                            
+      27 
+      28  /**
+      29   * Turns errors from the lease API into {@code { "errors": [ {
+          "field", "message" } ] }}.
+     ...
+      69                  .body(ErrorsResponse.of(ex.getHeaderName(), ex.
+          getHeaderName() + " header is required"));
+      70      }
+      71 
+      68 -    /** A header or path variable that is not a valid UUID. */ 
+      72 +    /** A header, path variable or query parameter of the wrong
+         + type. The rejected value is never echoed. */                  
+      73      @ExceptionHandler(MethodArgumentTypeMismatchException.class
+          )
+      74      ResponseEntity<ErrorsResponse> typeMismatch(MethodArgumentT
+          ypeMismatchException ex) {
+      71 -        return ResponseEntity.badRequest().body(ErrorsResponse.
+         -of(ex.getName(), "Must be a valid UUID"));                     
+      75 +        Class<?> type = ex.getRequiredType();                  
+      76 +        String message;                                        
+      77 +        if (type != null && type.isEnum()) {                   
+      78 +            message = "Must be one of " + Arrays.stream(type.ge
+         +tEnumConstants())                                              
+      79 +                    .map(Object::toString).sorted().collect(Col
+         +lectors.joining(", "));                                        
+      80 +        } else if (UUID.class.equals(type)) {                  
+      81 +            message = "Must be a valid UUID";                  
+      82 +        } else {                                               
+      83 +            message = "Invalid value";                         
+      84 +        }                                                      
+      85 +        return ResponseEntity.badRequest().body(ErrorsResponse.
+         +of(ex.getName(), message));                                    
+      86      }
+      87 
+      88      /** Domain messages are fixed text that never echoes the in
+          put. */
+     … +11 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Writing the integration tests:
+
+● Bash(cd /c/Users/alexd/projects/mini-lease-application/backend/src/test/java/c
+      om/clicklease/leasedemoapp/lease/web && cat >
+      ReadApplicationsIntegrationTest.java <<'E…)
+  ⎿  Created backend\src\test\java\com\clicklease\leasedemoapp\lease\web\Re
+     adApplicationsIntegrationTest.java +186
+        1 +package com.clicklease.leasedemoapp.lease.web;                
+        2 +                                                              
+        3 +import com.clicklease.leasedemoapp.PostgresContainerTest;     
+        4 +import com.clicklease.leasedemoapp.mockbureau.CallCounter;    
+        5 +import com.clicklease.leasedemoapp.mockbureau.MockBureauMode; 
+        6 +import com.clicklease.leasedemoapp.mockbureau.MockCreditBureau
+          +;                                                             
+        7 +import com.fasterxml.jackson.databind.JsonNode;               
+        8 +import com.fasterxml.jackson.databind.ObjectMapper;           
+        9 +import org.junit.jupiter.api.AfterEach;                       
+       10 +import org.junit.jupiter.api.Test;                            
+       11 +import org.springframework.beans.factory.annotation.Autowired;
+       12 +import org.springframework.boot.test.context.SpringBootTest;  
+       13 +import org.springframework.boot.test.web.client.TestRestTempla
+          +te;                                                           
+       14 +import org.springframework.http.HttpStatus;                   
+       15 +import org.springframework.http.ResponseEntity;               
+       16 +import org.springframework.jdbc.core.JdbcTemplate;            
+       17 +                                                              
+       18 +import java.time.Instant;                                     
+       19 +import java.util.ArrayList;                                   
+       20 +import java.util.List;                                        
+       21 +import java.util.UUID;                                        
+       22 +                                                              
+       23 +import static com.clicklease.leasedemoapp.lease.web.Applicatio
+          +nRequests.PATH;                                               
+       24 +import static com.clicklease.leasedemoapp.lease.web.Applicatio
+          +nRequests.body;                                               
+       25 +import static com.clicklease.leasedemoapp.lease.web.Applicatio
+          +nRequests.submit;                                             
+       26 +import static org.assertj.core.api.Assertions.assertThat;     
+       27 +                                                              
+       28 +/**                                                           
+       29 + * List, filter and detail over HTTP against Postgres. The dat
+          +abase is shared with other test                               
+       30 + * classes, so assertions look at this test's own rows and at 
+          +ordering across the whole list.                               
+       31 + */                                                           
+       32 +@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment
+          +.RANDOM_PORT)                                                 
+       33 +class ReadApplicationsIntegrationTest extends PostgresContaine
+          +rTest {                                                       
+       34 +                                                              
+       35 +    /** Mock scores: 55-5555555 → 734, 12-3456789 → 466. */   
+       36 +    private static final String HIGH_SCORE_TAX_ID = "55-555555
+          +5";                                                           
+       37 +    private static final String LOW_SCORE_TAX_ID = "12-3456789
+          +";                                                            
+       38 +    /** Any full Tax ID (XX-XXXXXXX) in a response body is a l
+          +eak. */                                                       
+       39 +    private static final String FULL_TAX_ID = ".*\\d{2}-\\d{7}
+          +.*";                                                          
+       40 +                                                              
+     … +146 lines (ctrl+o to expand)
+  ⎿  Created backend\src\test\java\com\clicklease\leasedemoapp\lease\web\Re
+     tryApplicationIntegrationTest.java +227
+        1 +package com.clicklease.leasedemoapp.lease.web;                
+        2 +                                                              
+        3 +import com.clicklease.leasedemoapp.PostgresContainerTest;     
+        4 +import com.clicklease.leasedemoapp.mockbureau.CallCounter;    
+        5 +import com.clicklease.leasedemoapp.mockbureau.MockBureauMode; 
+        6 +import com.clicklease.leasedemoapp.mockbureau.MockCreditBureau
+          +;                                                             
+        7 +import com.fasterxml.jackson.databind.JsonNode;               
+        8 +import com.fasterxml.jackson.databind.ObjectMapper;           
+        9 +import org.junit.jupiter.api.AfterEach;                       
+       10 +import org.junit.jupiter.api.Test;                            
+       11 +import org.springframework.beans.factory.annotation.Autowired;
+       12 +import org.springframework.boot.test.context.SpringBootTest;  
+       13 +import org.springframework.boot.test.web.client.TestRestTempla
+          +te;                                                           
+       14 +import org.springframework.http.HttpStatus;                   
+       15 +import org.springframework.http.ResponseEntity;               
+       16 +import org.springframework.jdbc.core.JdbcTemplate;            
+       17 +                                                              
+       18 +import java.time.Instant;                                     
+       19 +import java.util.List;                                        
+       20 +import java.util.UUID;                                        
+       21 +import java.util.concurrent.CountDownLatch;                   
+       22 +import java.util.concurrent.ExecutorService;                  
+       23 +import java.util.concurrent.Executors;                        
+       24 +import java.util.concurrent.Future;                           
+       25 +import java.util.concurrent.TimeUnit;                         
+       26 +                                                              
+       27 +import static com.clicklease.leasedemoapp.lease.web.Applicatio
+          +nRequests.PATH;                                               
+       28 +import static com.clicklease.leasedemoapp.lease.web.Applicatio
+          +nRequests.body;                                               
+       29 +import static com.clicklease.leasedemoapp.lease.web.Applicatio
+          +nRequests.submit;                                             
+       30 +import static org.assertj.core.api.Assertions.assertThat;     
+       31 +                                                              
+       32 +/**                                                           
+       33 + * Retry end to end against the real mock over HTTP (forced mo
+          +de) and Postgres. Every test                                  
+       34 + * asserts the bureau call-counter delta; the stale window is 
+          +tested by moving updated_at back.                             
+       35 + */                                                           
+       36 +@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment
+          +.RANDOM_PORT)                                                 
+       37 +class RetryApplicationIntegrationTest extends PostgresContaine
+          +rTest {                                                       
+       38 +                                                              
+       39 +    /** Mock score 734: approved at any amount. */            
+       40 +    private static final String HIGH_SCORE_TAX_ID = "55-555555
+          +5";                                                           
+     … +187 lines (ctrl+o to expand)
+
+● Tidying two clumsy bits in the retry test (a row-count field and the Instant
+  parsing):
+
+● Bash(python - <<'EOF'
+      p='RetryApplicationIntegrationTest.java';
+      s=open(p,encoding='utf-8').read()…)
+  ⎿  Updated backend\src\test\java\com\clicklease\leasedemoapp\lease\web\Re
+     tryApplicationIntegrationTest.java +4 -6
+      65      void retryPendingWithSuccessDecides() throws Exception {
+      66          long id = createPending(MockBureauMode.FAIL);
+      67          mock.setMode(MockBureauMode.SUCCESS);
+      68 +        long rowsBefore = rowCount();                          
+      69          long before = counter.calls();
+      70 
+      71          ResponseEntity<String> response = retry(id);
+     ...
+      81          assertThat(app.get("bureauAttempts").asInt()).isEqualTo
+          (2);
+      82          assertThat(response.getBody()).doesNotContain(HIGH_SCOR
+          E_TAX_ID);
+      83          assertThat(counter.calls()).isEqualTo(before + 1);
+      83 -        assertThat(rowCount()).isEqualTo(1 + rowCountBefore);  
+      84 +        assertThat(rowCount()).isEqualTo(rowsBefore);          
+      85      }
+      86 
+      87      @Test
+      88      void retryPendingWithFailureStaysPendingWithRefreshedReason
+          AndTimestamp() throws Exception {
+      89          long id = createPending(MockBureauMode.SLOW);
+      89 -        Instant updatedBefore = json(rest.getForEntity(PATH + "
+         -/" + id, String.class))                                        
+      90 -                .get("updatedAt").traverse(mapper).readValueAs(
+         -Instant.class);                                                
+      90 +        Instant updatedBefore = Instant.parse(                 
+      91 +                json(rest.getForEntity(PATH + "/" + id, String.
+         +class)).get("updatedAt").asText());                            
+      92          mock.setMode(MockBureauMode.FAIL);
+      93          long before = counter.calls();
+      94 
+     ...
+      193          }
+      194      }
+      195 
+      195 -    private long rowCountBefore;                              
+      196 -                                                              
+      196      private long createPending(MockBureauMode mode) throws Exc
+           eption {
+      197          mock.setMode(mode);
+      198          long id = create();
+     ...
+      204      private long create() throws Exception {
+      205          ResponseEntity<String> response = submit(rest, UUID.ra
+           ndomUUID().toString(), body(HIGH_SCORE_TAX_ID, 10_000));
+      206          assertThat(response.getStatusCode()).isEqualTo(HttpSta
+           tus.CREATED);
+      208 -        rowCountBefore = rowCount() - 1;                      
+      207          return json(response).get("id").asLong();
+      208      }
+      209 
+
+● Now the retry case in the transaction-boundary test, plus the PLAN.md line:
+
+● Bash(cd /c/Users/alexd/projects/mini-lease-application && python - <<'EOF'
+      p='backend/src/test/java/com/clicklease/leasedemoapp/lease/service/SubmitT
+      ransactionBounda…)
+  ⎿   .../lease/service/LeaseApplicationService.java     | 58 +++++++++++++
+     +++++----
+      .../lease/web/GlobalExceptionHandler.java          | 23 ++++++++-
+     … +4 lines (ctrl+o to expand)
+  ⎿  Updated backend\src\test\java\com\clicklease\leasedemoapp\lease\servic
+     e\SubmitTransactionBoundaryTest.java +19 -1
+       6  import com.clicklease.leasedemoapp.lease.bureau.HttpCreditBurea
+          uClient;
+       7  import com.clicklease.leasedemoapp.lease.domain.ApplicationStat
+          us;
+       8  import com.clicklease.leasedemoapp.lease.domain.LeaseAmount;
+       9 +import com.clicklease.leasedemoapp.lease.domain.LeaseApplicatio
+         +n;                                                             
+      10  import com.clicklease.leasedemoapp.lease.domain.TaxId;
+      11  import com.clicklease.leasedemoapp.mockbureau.CallCounter;
+      12  import com.clicklease.leasedemoapp.mockbureau.MockBureauMode;
+     ...
+      28 
+      29  import static org.assertj.core.api.Assertions.assertThat;
+      30 
+      30 -/** The bureau call happens with no database transaction open o
+         -n the calling thread. */                                       
+      31 +/** The bureau call (submit and retry) happens with no database
+         + transaction open on the calling thread. */                    
+      32  @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.
+          RANDOM_PORT)
+      33  @Import(SubmitTransactionBoundaryTest.RecordingConfig.class)
+      34  class SubmitTransactionBoundaryTest extends PostgresContainerTe
+          st {
+     ...
+      69      }
+      70 
+      71      @Test
+      72 +    void noTransactionIsActiveDuringRetryBureauCall() {        
+      73 +        mock.setMode(MockBureauMode.FAIL);                     
+      74 +        SubmitCommand command = new SubmitCommand("Acme LLC", "
+         +Jane Doe", "jane@acme.test",                                   
+      75 +                new TaxId("55-5555555"), "Espresso machine", ne
+         +w LeaseAmount(10_000));                                        
+      76 +        long id = service.submit(UUID.randomUUID(), command).ap
+         +plication().id();                                              
+      77 +        mock.setMode(MockBureauMode.SUCCESS);                  
+      78 +        long before = counter.calls();                         
+      79 +        recorder.transactionActive.clear();                    
+      80 +                                                               
+      81 +        LeaseApplication retried = service.retry(id);          
+      82 +                                                               
+      83 +        assertThat(retried.status()).isEqualTo(ApplicationStatu
+         +s.APPROVED);                                                   
+      84 +        assertThat(recorder.transactionActive).containsExactly(
+         +false);                                                        
+      85 +        assertThat(counter.calls()).isEqualTo(before + 1);     
+      86 +    }                                                          
+      87 +                                                               
+      88 +    @Test                                                      
+      89      void detectorSeesATransactionWhenOneIsOpen() {
+      90          // Guards against a vacuous check: the same probe repor
+          ts true inside a transaction.
+      91          Boolean active = transactionTemplate.execute(status ->
+  ⎿  Updated docs\PLAN.md +1 -1
+      181  ### Story 7: Frontend list, detail, Retry, cost meter
+      182  - **Objective:** the screens reviewers click through.
+      183  - **PRD:** §4 list, filter, detail, Retry; §2 cost visibility;
+            §5 masking.
+      184 -- **Tasks:** React Router routes (`/`, `/applications`, `/appl
+          -ications/:id`); list table with status filter; detail with all
+          - fields, masked Tax ID, attempts; Retry button gated by `canRe
+          -try(status)`, disabled while running, shows 409 message; cost 
+          -meter from `/mock-bureau/stats`; Spring fallback to index.html
+          - for client routes only; /api and /mock-bureau keep real 404s.
+      184 +- **Tasks:** React Router routes (`/`, `/applications`, `/appl
+          +ications/:id`); list table with status filter; detail with all
+          + fields, masked Tax ID, attempts; Retry button gated by `canRe
+          +try(status)`, disabled while running, shows 409 message; after
+          + a 409 from Retry, reload the application detail to show its c
+          +urrent status; cost meter from `/mock-bureau/stats`; Spring fa
+          +llback to index.html for client routes only; /api and /mock-bu
+          +reau keep real 404s.                                          
+      185  - **Depends on:** 5, 6.
+      186  - **Acceptance:** filter and ordering correct; Retry only on P
+           ending and updates in place; cost meter +1 per real call; no s
+           creen shows a full Tax ID.
+      187  - **Tests (Vitest, required):** `canRetry` for each status; ma
+           nual checklist for screens.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Story 5 is implemented with your three changes, and ./test.sh passed both
+  times I ran it: 142 backend tests and 1 frontend test, with no failures,
+  errors or skips.
+
+  What changed
+  - Service: I added list(status), get(id) and retry(id) to
+    LeaseApplicationService. Retry first tries to claim the application for
+    itself with the existing guarded update. If it can't, it returns 404 when
+    the id doesn't exist and 409 otherwise, without calling the bureau. If it
+    can, it calls the bureau with no transaction open and then saves the result.
+    The "call the bureau, then save the outcome only if still PROCESSING" step
+    is now one private helper that submit and retry both use. Submit behaves the
+    same as before.
+  - Endpoints: GET /api/applications?status= (any status, including PROCESSING),
+    GET /api/applications/{id} and POST /api/applications/{id}/retry.
+  - New files: ApplicationListItem (list rows, masked Tax ID only) and
+    RetryNotAllowedException, which carries your 409 message word for word.
+  - Error handler: a bad status value now gets "Must be one of APPROVED,
+    DECLINED, PENDING, PROCESSING", a bad UUID keeps "Must be a valid UUID", and
+    anything else gets "Invalid value". The rejected value is never echoed
+    back.
+  - docs/PLAN.md: I added your sentence to the Story 7 tasks.
+
+  Tests
+  - ReadApplicationsIntegrationTest (6 tests): newest first; filtering on each
+    of the four statuses; a bad status returns 400 without echoing it; detail;
+    unknown id returns 404; a non-numeric id returns 400. Every response body is
+    checked for any XX-XXXXXXX pattern.
+  - RetryApplicationIntegrationTest (7 tests):
+    - A Pending application retried with the bureau succeeding gets decided:
+      decidedAt set, 2 attempts, one more bureau call.
+    - A Pending application retried with the bureau failing stays Pending. Its
+      reason changes from the timeout text to the error text and updatedAt moves
+      forward.
+    - Retrying an Approved application returns 409 with no bureau call; so does
+      one that just moved to PROCESSING.
+    - One stuck in PROCESSING for over 30 seconds can be retried. The test moves
+      updated_at back instead of waiting.
+    - An unknown id returns 404.
+    - Two retries started at the same moment give one 200 and one 409, one
+      bureau call, and no new row.
+  - SubmitTransactionBoundaryTest: a new case confirms no transaction is open
+    during the retry's bureau call.
+  - Logs: I searched both runs' output for full Tax IDs and found none.
+
+  Notes
+  - The shared database isn't cleaned between test classes, so the read tests
+    only check their own rows and the overall order, not exact list contents.
+  - The test that checks the reason gets refreshed creates its application with
+    the bureau forced to time out, which adds about 2 seconds.
+  - LeaseApplicationService.java has both the read and retry changes in it. To
+    make the two planned commits you'll need git add -p on that file, or you can
+    make it one commit.
+
+  Nothing has been committed.
+
+✻ Churned for 3m 31s · done Sunday 11:55 PM
+
+※ recap: Story 5 (list, filter, detail and race-safe Retry endpoints) is implemented with your changes, and `./test.sh` passed twice. Next, review the diff and commit it yourself; nothing is committed yet.
