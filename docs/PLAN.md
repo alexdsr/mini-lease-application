@@ -25,6 +25,7 @@ Approved requirements, architecture, decisions, and stories for the Clicklease t
 | D15 | No auth, no pagination, server-side status filter, fake DB credentials in compose | Take-home scope. |
 | D16 | Tests: Testcontainers (`postgres:18`) for backend; Vitest for frontend pure functions; `./test.sh` runs everything | Same DB as production; one command. |
 | D17 | Call counter is in memory and resets on restart | Documented; the per-application `bureau_attempts` column persists. |
+| D18 | State changes go only through guarded native queries (`insertIfAbsent`, `claimForRetry`, `finalizeIfProcessing`); the entity is read-only | Deviation from the aggregate-owns-state-changes design, because the duplicate-call guarantees require conditional SQL on every write. |
 
 ## 2. Requirements summary
 
