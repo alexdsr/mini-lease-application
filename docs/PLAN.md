@@ -181,7 +181,7 @@ Commit format: `type(scope): message`, prefixed `[ai]` when mostly AI-generated.
 ### Story 7: Frontend list, detail, Retry, cost meter
 - **Objective:** the screens reviewers click through.
 - **PRD:** §4 list, filter, detail, Retry; §2 cost visibility; §5 masking.
-- **Tasks:** React Router routes (`/`, `/applications`, `/applications/:id`); list table with status filter; detail with all fields, masked Tax ID, attempts; Retry button gated by `canRetry(status)`, disabled while running, shows 409 message; cost meter from `/mock-bureau/stats`; Spring fallback to index.html for client routes only; /api and /mock-bureau keep real 404s.
+- **Tasks:** React Router routes (`/`, `/applications`, `/applications/:id`); list table with status filter; detail with all fields, masked Tax ID, attempts; Retry button gated by `canRetry(status)`, disabled while running, shows 409 message; after a 409 from Retry, reload the application detail to show its current status; cost meter from `/mock-bureau/stats`; Spring fallback to index.html for client routes only; /api and /mock-bureau keep real 404s.
 - **Depends on:** 5, 6.
 - **Acceptance:** filter and ordering correct; Retry only on Pending and updates in place; cost meter +1 per real call; no screen shows a full Tax ID.
 - **Tests (Vitest, required):** `canRetry` for each status; manual checklist for screens.
